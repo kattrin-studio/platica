@@ -636,7 +636,7 @@ function update(){
 
 /* ---------- flujo: revisar, guardar, corregir ---------- */
 function show(view){
-  for (const v of ['registrar','movs','config','sheets']) $('#view-' + v).hidden = v !== view;
+  for (const v of ['registrar','movs','config','sheets','page-settings']) $('#view-' + v).hidden = v !== view;
   document.querySelectorAll('[role="tab"]').forEach(b => {
     const selected = b.dataset.view === view;
     b.setAttribute('aria-selected', String(selected)); b.tabIndex = selected ? 0 : -1;

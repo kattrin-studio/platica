@@ -33,7 +33,7 @@
   <header class="app">
     <h1 class="type-page-title">Registro de movimientos: tus finanzas, a tu manera</h1>
     <p class="type-page-description">Registra cada movimiento con claridad, en el ambiente visual que más te guste.</p>
-    <p class="notice" role="note">Tus movimientos se guardan en una hoja de Google Sheets creada en <strong>tu propio Google Drive</strong>. La primera vez se crea sola y después se reconoce en cualquier dispositivo con la misma cuenta. Para cambiar de hoja (por ejemplo, el próximo año) usa la pestaña <strong>Google Sheets</strong>. Los movimientos que no se hayan enviado y tus listas personalizadas se pierden al cerrar sesión o recargar; también puedes usar <strong>Exportar CSV</strong>.</p>
+    <p class="notice" role="note">Tus movimientos se guardan en una hoja de Google Sheets creada en <strong>tu propio Google Drive</strong>. La primera vez se crea sola y después se reconoce en cualquier dispositivo con la misma cuenta. Para cambiar de hoja (por ejemplo, el próximo año), selecciónala en la pestaña <strong>Configuración</strong>. Los movimientos que no se hayan enviado y tus listas personalizadas se pierden al cerrar sesión o recargar; también puedes usar <strong>Exportar CSV</strong>.</p>
     <div id="userBar" class="userbar"><div class="who"><strong id="userName"></strong> <span id="userEmail" class="muted"></span></div><button type="button" class="btn btn-secondary btn-sm" id="btnLogout">Cerrar sesión</button></div>
   </header>
   <div id="authBar" class="banner info" role="status" hidden><p id="authBarText"></p><div id="reauthBtn"><button type="button" class="btn btn-primary btn-sm" id="btnConnectBar">Conectar Google Drive</button></div></div>
@@ -43,26 +43,11 @@
     <button type="button" id="tab-movs" role="tab" aria-selected="false" aria-controls="view-movs" tabindex="-1" data-view="movs">Movimientos</button>
     <button type="button" id="tab-config" role="tab" aria-selected="false" aria-controls="view-config" tabindex="-1" data-view="config">Cuentas y listas</button>
     <button type="button" id="tab-sheets" role="tab" aria-selected="false" aria-controls="view-sheets" tabindex="-1" data-view="sheets">Google Sheets</button>
+    <button type="button" id="tab-page-settings" role="tab" aria-selected="false" aria-controls="view-page-settings" tabindex="-1" data-view="page-settings">Configuración</button>
   </nav>
-  <section class="theme-gallery" aria-labelledby="themeGalleryTitle">
-    <div class="theme-gallery-head"><div><p class="theme-kicker">Personaliza tu espacio</p><h2 id="themeGalleryTitle">Elige tu ambiente</h2></div><span aria-hidden="true">✦</span></div>
-    <p class="theme-gallery-note">Cinco estilos, la misma organización.</p>
-    <div class="theme-options" id="themeOptions">
-      <button type="button" class="theme-choice" data-theme-choice="oscuro" aria-pressed="false"><span class="theme-swatch swatch-oscuro"></span><span>Oscuro</span></button>
-      <button type="button" class="theme-choice" data-theme-choice="sepia" aria-pressed="false"><span class="theme-swatch swatch-sepia"></span><span>Sepia</span></button>
-      <button type="button" class="theme-choice" data-theme-choice="borgona" aria-pressed="false"><span class="theme-swatch swatch-borgona"></span><span>Borgoña</span></button>
-      <button type="button" class="theme-choice" data-theme-choice="azul" aria-pressed="true"><span class="theme-swatch swatch-azul"></span><span>Azul bebé</span></button>
-      <button type="button" class="theme-choice" data-theme-choice="rosa" aria-pressed="false"><span class="theme-swatch swatch-rosa"></span><span>Rosa bebé</span></button>
-    </div>
-  </section>
 
   <main>
     <section id="view-registrar" role="tabpanel" aria-labelledby="tab-registrar" tabindex="0">
-      <div class="syncbar">
-        <label for="destSel" class="type-field-label">Hoja de Google Sheets</label>
-        <select id="destSel" class="input"></select>
-        <p id="syncChip" class="help" role="status" aria-live="polite"></p>
-      </div>
       <div id="savedMsg" class="banner ok" role="status" hidden></div>
       <div id="editBanner" class="banner info" hidden></div>
       <div id="formSection" class="card">
@@ -71,18 +56,6 @@
         <div id="errSummary" class="banner err" role="alert" hidden></div>
         <div id="form" role="form" aria-labelledby="h-reg"></div>
       </div>
-      <aside id="themeCanvas" class="theme-canvas" aria-live="polite" aria-label="Vista del ambiente elegido">
-        <div class="theme-canvas-top"><span class="theme-kicker">Ambiente seleccionado</span><span class="live-dot" aria-hidden="true"></span></div>
-        <h3 id="themeCanvasTitle">Azul bebé</h3>
-        <p id="themeMood">Un lago cristalino, fresco y tranquilo.</p>
-        <div class="theme-scene scene-azul" id="themeScene" aria-label="Ilustraciones decorativas sutiles">
-          <span class="motif motif-a" id="motifA" aria-hidden="true">🐚</span><span class="motif motif-b" id="motifB" aria-hidden="true">🐬</span><span class="motif motif-c" id="motifC" aria-hidden="true">✧</span><span class="motif motif-d" id="motifD" aria-hidden="true">♡</span>
-          <span class="scene-ripple ripple-a" aria-hidden="true"></span><span class="scene-ripple ripple-b" aria-hidden="true"></span>
-        </div>
-        <p class="theme-caption" id="themeCaption">Conchas azules · delfines · destellos plateados</p>
-        <label class="motion-toggle"><input id="motionToggle" type="checkbox" checked> Permitir movimiento decorativo</label>
-        <p class="theme-promise">Los adornos flotan detrás de la página y nunca bloquean sus controles.</p>
-      </aside>
       <div id="confirmSection" class="card" hidden>
         <h2 class="type-section-title" id="h-confirm" tabindex="-1">Confirma el movimiento</h2>
         <p class="help">Revisa el resumen. Si algo no está bien, vuelve a corregirlo.</p>
@@ -91,6 +64,41 @@
           <button type="button" class="btn btn-primary" id="btnSave">Guardar movimiento</button>
           <button type="button" class="btn btn-secondary" id="btnBack">Corregir</button>
         </div>
+      </div>
+    </section>
+
+    <section id="view-page-settings" role="tabpanel" aria-labelledby="tab-page-settings" tabindex="0" hidden>
+      <h2 class="type-section-title section-heading">Configuración de la página</h2>
+      <p class="help page-settings-description">Elige dónde guardar tus movimientos y personaliza el ambiente visual.</p>
+      <div class="syncbar">
+        <label for="destSel" class="type-field-label">Hoja de Google Sheets</label>
+        <select id="destSel" class="input"></select>
+        <p id="syncChip" class="help" role="status" aria-live="polite"></p>
+      </div>
+      <div class="page-settings-layout">
+        <section class="theme-gallery page-settings-gallery" aria-labelledby="themeGalleryTitle">
+          <div class="theme-gallery-head"><div><p class="theme-kicker">Personaliza tu espacio</p><h2 id="themeGalleryTitle">Elige tu ambiente</h2></div><span aria-hidden="true">✦</span></div>
+          <p class="theme-gallery-note">Cinco estilos, la misma organización.</p>
+          <div class="theme-options" id="themeOptions">
+            <button type="button" class="theme-choice" data-theme-choice="oscuro" aria-pressed="false"><span class="theme-swatch swatch-oscuro"></span><span>Oscuro</span></button>
+            <button type="button" class="theme-choice" data-theme-choice="sepia" aria-pressed="false"><span class="theme-swatch swatch-sepia"></span><span>Sepia</span></button>
+            <button type="button" class="theme-choice" data-theme-choice="borgona" aria-pressed="false"><span class="theme-swatch swatch-borgona"></span><span>Borgoña</span></button>
+            <button type="button" class="theme-choice" data-theme-choice="azul" aria-pressed="true"><span class="theme-swatch swatch-azul"></span><span>Azul bebé</span></button>
+            <button type="button" class="theme-choice" data-theme-choice="rosa" aria-pressed="false"><span class="theme-swatch swatch-rosa"></span><span>Rosa bebé</span></button>
+          </div>
+        </section>
+        <aside id="themeCanvas" class="theme-canvas" aria-live="polite" aria-label="Vista del ambiente elegido">
+          <div class="theme-canvas-top"><span class="theme-kicker">Ambiente seleccionado</span><span class="live-dot" aria-hidden="true"></span></div>
+          <h3 id="themeCanvasTitle">Azul bebé</h3>
+          <p id="themeMood">Un lago cristalino, fresco y tranquilo.</p>
+          <div class="theme-scene scene-azul" id="themeScene" aria-label="Ilustraciones decorativas sutiles">
+            <span class="motif motif-a" id="motifA" aria-hidden="true">🐚</span><span class="motif motif-b" id="motifB" aria-hidden="true">🐬</span><span class="motif motif-c" id="motifC" aria-hidden="true">✧</span><span class="motif motif-d" id="motifD" aria-hidden="true">♡</span>
+            <span class="scene-ripple ripple-a" aria-hidden="true"></span><span class="scene-ripple ripple-b" aria-hidden="true"></span>
+          </div>
+          <p class="theme-caption" id="themeCaption">Conchas azules · delfines · destellos plateados</p>
+          <label class="motion-toggle"><input id="motionToggle" type="checkbox" checked> Permitir movimiento decorativo</label>
+          <p class="theme-promise">Los adornos flotan detrás de la página y nunca bloquean sus controles.</p>
+        </aside>
       </div>
     </section>
 
