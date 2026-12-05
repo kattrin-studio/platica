@@ -860,6 +860,11 @@ nav.tabs{grid-area:1/1/4/2;position:sticky;top:0;align-self:start;height:100vh;o
 #view-page-settings{max-width:1050px}
 @media(max-width:950px){.page-settings-gallery{padding-left:22px;padding-right:22px}}
 @media(max-width:880px){.page-settings-gallery{width:auto;margin:0;padding:16px;border:1px solid var(--color-border)}.page-settings-gallery .theme-gallery-head{display:flex}.page-settings-gallery .theme-gallery-note{display:block}.page-settings-gallery .theme-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));overflow:visible;padding:0}.page-settings-gallery .theme-choice{flex:initial;width:100%;padding:7px 9px;font-size:.76rem;gap:10px}.page-settings-gallery .theme-swatch{width:24px;height:24px;border-radius:8px}}
+html[data-theme="oscuro"]{--color-primary-bg-disabled:#3a3a3e;--color-primary-text-disabled:#aaa9ad}
+html[data-theme="sepia"]{--color-primary-bg-disabled:#eadfc9;--color-primary-text-disabled:#9a866c}
+html[data-theme="borgona"]{--color-primary-bg-disabled:#66394a;--color-primary-text-disabled:#c49aa3}
+html[data-theme="azul"]{--color-primary-bg-disabled:#d9edf7;--color-primary-text-disabled:#58768b;--color-secondary-bg:#fff;--color-secondary-bg-hover:#eaf6fc;--color-secondary-text:#294961;--color-secondary-border:#a7c9da}
+html[data-theme="rosa"]{--color-primary-bg-disabled:#f0d7df;--color-primary-text-disabled:#987580}
 @media(max-width:520px){.wrap{padding:14px 12px 26px}nav.tabs{width:calc(100% + 24px);margin-left:-12px;margin-right:-12px;padding-left:7px;padding-right:7px;gap:2px}nav.tabs button{padding:6px 5px;font-size:.66rem}.theme-choice{font-size:.61rem;padding:5px 6px}.theme-swatch{width:15px;height:15px}header.app .type-page-title{font-size:1.43rem}header.app .type-page-description{font-size:.82rem}.notice{padding:9px 11px;font-size:.68rem}.userbar{align-items:flex-start;font-size:.78rem}.card{padding:17px}#formSection{padding:16px}#themeCanvas{padding:14px}.row{gap:9px}.row>.field{flex:1 1 100%}.actions-bar .btn{min-height:42px}.clock-popover{width:min(330px,calc(100vw - 28px));left:50%;transform:translateX(-50%)}.clock-face{width:226px;height:226px}.gatecard{padding:20px}}
 :focus-visible{outline:3px solid var(--theme-accent);outline-offset:3px}
 
