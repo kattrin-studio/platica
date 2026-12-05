@@ -18,13 +18,48 @@
 /* ---------- utilidades ---------- */
 const $ = (s, r) => (r || document).querySelector(s);
 const THEME_INFO = {
-  oscuro:{title:'Oscuro',mood:'Carbón profundo, blanco cálido y reflejos plateados.',motifs:['✦','◇','☾','✧'],caption:'Carbón · blanco cálido · plata'},
-  sepia:{title:'Sepia',mood:'Páginas color crema con el carácter de un periódico antiguo.',motifs:['🦋','❧','✦','❦'],caption:'Papel amarillento · tinta café · mariposas'},
-  borgona:{title:'Borgoña',mood:'Un bar de jazz íntimo con madera oscura y tonos mulberry.',motifs:['🍷','🦋','♦','🥂'],caption:'Vino · mariposas · diamantes rubí · madera'},
-  azul:{title:'Azul bebé',mood:'Un lago cristalino, fresco y tranquilo, con destellos plateados.',motifs:['🐚','🐬','🐰','✧'],caption:'Conchas · delfines · conejitos · plata'},
-  rosa:{title:'Rosa bebé',mood:'Un prado de lirios rosados, delicado y primaveral.',motifs:['🌷','🧸','🍬','🌿'],caption:'Lirios · ositos · gomitas · verde tenue'}
+  oscuro:{title:'Oscuro',mood:'Carbón profundo, blanco cálido y reflejos plateados.',motifs:['✦','◇','☾','✧'],atmosphere:['✦','☾','✧','★','◇','✦','☽','✧','★','◇','☾','✦','✧','★'],caption:'Carbón · blanco cálido · plata'},
+  sepia:{title:'Sepia',mood:'Páginas color crema con el carácter de un periódico antiguo.',motifs:['🦋','❧','✦','❦'],atmosphere:['🦋','📰','✉️','❧','🦋','❦','🪶','✦','✉️','🦋','❧','📰','✦','🪶'],caption:'Papel amarillento · tinta café · mariposas'},
+  borgona:{title:'Borgoña',mood:'Un bar de jazz íntimo con madera oscura y tonos mulberry.',motifs:['🍷','🦋','♦','🥂'],atmosphere:['🍒','♦','🍷','💎','🎷','🍒','♠','🥂','♦','🍷','💎','🎶','🍒','♦'],caption:'Vino · cerezas · diamantes rubí · madera'},
+  azul:{title:'Azul bebé',mood:'Un lago cristalino, fresco y tranquilo, con destellos plateados.',motifs:['🐚','🐬','🐰','✧'],atmosphere:['🐚','🐬','🐰','✧','🫧','🐚','✦','🐬','🐰','🫧','✧','🐚','🐬','✦'],caption:'Conchas · delfines · conejitos · plata'},
+  rosa:{title:'Rosa bebé',mood:'Un prado de lirios rosados, delicado y primaveral.',motifs:['🌷','🧸','🍬','🌿'],atmosphere:['🌷','🧸','🍬','🌿','🌷','🦋','🍬','🌿','🧸','🌷','🌱','🍬','🌿','🧸'],caption:'Lirios · ositos · gomitas · verde tenue'}
 };
-function applyTheme(id){if(!THEME_INFO[id])return;document.documentElement.dataset.theme=id;document.querySelectorAll('[data-theme-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===id)));const t=THEME_INFO[id];$('#themeCanvasTitle').textContent=t.title;$('#themeMood').textContent=t.mood;$('#themeCaption').textContent=t.caption;$('#themeScene').className='theme-scene scene-'+id;['motifA','motifB','motifC','motifD'].forEach((id,i)=>{const el=$('#'+id);el.textContent=t.motifs[i];});}
+const PARTICLE_POSITIONS = [[7,12],[23,28],[39,9],[56,20],[76,11],[92,31],[13,52],[31,72],[49,47],[68,67],[86,55],[5,88],[43,91],[94,82]];
+function applyTheme(id){
+  if(!THEME_INFO[id])return;
+  document.documentElement.dataset.theme=id;
+  document.querySelectorAll('[data-theme-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===id)));
+  const t=THEME_INFO[id];
+  $('#themeCanvasTitle').textContent=t.title;
+  $('#themeMood').textContent=t.mood;
+  $('#themeCaption').textContent=t.caption;
+  $('#themeScene').className='theme-scene scene-'+id;
+  ['motifA','motifB','motifC','motifD'].forEach((motifId,i)=>{$('#'+motifId).textContent=t.motifs[i];});
+  $('#themeAtmosphere').replaceChildren(...t.atmosphere.map((symbol,i)=>{
+    const particle=document.createElement('span');
+    const [x,y]=PARTICLE_POSITIONS[i];
+    particle.className='theme-particle';
+    particle.textContent=symbol;
+    particle.style.left=x+'%';
+    particle.style.top=y+'%';
+    particle.style.setProperty('--particle-depth',String(.35+(i%4)*.2));
+    return particle;
+  }));
+}
+function moveThemeAtmosphere(event){
+  const root=document.documentElement;
+  const atmosphere=$('#themeAtmosphere');
+  if(root.dataset.motion==='off'||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const x=event.clientX/window.innerWidth-.5;
+  const y=event.clientY/window.innerHeight-.5;
+  atmosphere.style.setProperty('--background-drift-x',(-x*16)+'px');
+  atmosphere.style.setProperty('--background-drift-y',(-y*16)+'px');
+  atmosphere.querySelectorAll('.theme-particle').forEach(particle=>{
+    const depth=Number(particle.style.getPropertyValue('--particle-depth'));
+    particle.style.setProperty('--drift-x',(x*depth*38)+'px');
+    particle.style.setProperty('--drift-y',(y*depth*38)+'px');
+  });
+}
 function h(tag, props, ...kids){
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})){
@@ -1232,7 +1267,28 @@ document.addEventListener('submit', e => e.preventDefault());
 /* ---------- arranque ---------- */
 applyTheme(document.documentElement.dataset.theme || 'azul');
 $('#themeOptions').addEventListener('click', e => { const choice = e.target.closest('[data-theme-choice]'); if (choice) applyTheme(choice.dataset.themeChoice); });
-$('#motionToggle').addEventListener('change', e => { document.documentElement.dataset.motion = e.target.checked ? 'on' : 'off'; });
+let atmosphereFrame=0;
+let latestPointerEvent;
+window.addEventListener('pointermove',e=>{
+  latestPointerEvent=e;
+  if(atmosphereFrame)return;
+  atmosphereFrame=requestAnimationFrame(()=>{
+    atmosphereFrame=0;
+    if(latestPointerEvent)moveThemeAtmosphere(latestPointerEvent);
+  });
+},{passive:true});
+$('#motionToggle').addEventListener('change', e => {
+  document.documentElement.dataset.motion = e.target.checked ? 'on' : 'off';
+  if(!e.target.checked){
+    const atmosphere=$('#themeAtmosphere');
+    atmosphere.style.setProperty('--background-drift-x','0px');
+    atmosphere.style.setProperty('--background-drift-y','0px');
+    atmosphere.querySelectorAll('.theme-particle').forEach(particle=>{
+      particle.style.setProperty('--drift-x','0px');
+      particle.style.setProperty('--drift-y','0px');
+    });
+  }
+});
 renderSync();
 update();
 initAuth();
