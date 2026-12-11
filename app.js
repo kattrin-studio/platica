@@ -141,6 +141,7 @@ const INCOME = [
   ['Salario','Se asocia al nombre de la empresa'],['Beneficio empresarial',''],['Inversión',''],
   ['Regalos','Se asocia a quién lo dio'],['Devolución de préstamo','Se asocia a quién pagó']
 ];
+const SAVINGS_GOALS = ['Carro','Casa','Fondo de emergencia','Viajes','Educación','Jubilación','Emprendimiento','Salud','Otra meta'];
 const FOR_WHOM = ['YO','PAREJA','FAMILIA','AMIGOS'];
 const LOAN_DEBT = 'Préstamo de una persona';
 
@@ -246,7 +247,7 @@ function addWidget(onAdded){
 }
 
 /* ---------- estado del formulario ---------- */
-const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', need:'', fixvar:'', note:''});
+const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', need:'', fixvar:'', note:''});
 let S = blank(), editingId = null, attempted = false;
 
 const accGroup = a => a.kind === 'savings' ? 'Cuentas de ahorro' : a.kind === 'card' ? 'Tarjetas de crédito' : 'Efectivo y billeteras';
@@ -277,6 +278,13 @@ const P = {
     newLabel: s => s.type === 'gasto' ? 'Otro (crear categoría nueva)…' : '+ Agregar otra deuda…',
     newInput: s => s.type === 'gasto' ? 'Nombre de la categoría nueva' : 'Nombre de la deuda',
     hint: s => { if (s.type === 'deuda') return 'Registra aquí el pago total, también cuando pagues una tarjeta de crédito; no registres ese pago como gasto. No se separan capital e intereses.'; const t = s.type === 'gasto' ? EXPENSE_BASE : s.type === 'ingreso' ? INCOME : []; const f = t.find(c => c[0] === s.cat); return f && f[1] ? (s.type === 'gasto' ? 'Ejemplos: ' : '') + f[1] + '.' : ''; }
+  },
+  goal: {
+    vis: s => s.type === 'ahorro',
+    label: () => '¿A qué meta de ahorro va destinado?',
+    options: () => SAVINGS_GOALS.map(n => ({value:n, label:n})),
+    newKind: () => null,
+    hint: () => ''
   },
   empresa: {
     vis: s => s.type === 'ingreso' && s.cat === 'Salario',
@@ -316,7 +324,7 @@ const P = {
     newKind: () => 'currency', newLabel: () => 'Otra…', newInput: () => 'Escribe la moneda (por ejemplo, EUR)', hint: () => '', noPlaceholder: true
   }
 };
-const PORDER = ['cat','empresa','account','lender','person','currency'];
+const PORDER = ['cat','goal','empresa','account','lender','person','currency'];
 const resetVal = k => k === 'currency' ? 'COP' : '';
 
 function sanitize(){
@@ -356,7 +364,7 @@ function buildRow(s, id, registrado){
   const cop = copOf(s);
   return {
     id, fecha:s.date, hora:s.time, franja:franja(s.time), tipo:TYPES[s.type],
-    categoria:catLabel(s), empresa:s.empresa || '', cuenta:accName(s.account),
+    categoria:catLabel(s), meta:s.type === 'ahorro' ? s.goal : '', empresa:s.empresa || '', cuenta:accName(s.account),
     quien:s.lender || '', persona:s.person || '',
     monto:fromScaled(toScaled(s.amount, 2), 2, false), moneda:s.currency,
     tasa:s.currency === 'COP' ? '1' : fromScaled(toScaled(s.rate, 4), 4, true),
@@ -370,11 +378,13 @@ const COLS = [
   ['id','ID'],['fecha','Fecha'],['hora','Hora'],['franja','Franja del día'],['tipo','Tipo de movimiento'],
   ['categoria','Categoría'],['empresa','Empresa'],['cuenta','Cuenta o medio de pago'],['quien','Quién me prestó'],
   ['persona','Persona relacionada / Para quién'],['monto','Monto'],['moneda','Moneda'],['tasa','Tasa de cambio'],
-  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro']
+  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro']
 ];
+const SHEET_LAST_COL = String.fromCharCode(64 + COLS.length);
 function summaryPairs(r){
   const out = [];
   for (const [k, label] of COLS){
+    if (k === 'meta') continue;
     if (k === 'id' && !r.id) continue;
     let v = r[k];
     if (v === '' || v == null) continue;
@@ -383,6 +393,7 @@ function summaryPairs(r){
     if (k === 'tasa') v = fmtNum(v);
     if (k === 'moneda' ) continue;
     out.push([label, v]);
+    if (k === 'categoria' && r.meta) out.push(['Meta de ahorro', r.meta]);
   }
   return out;
 }
@@ -497,7 +508,7 @@ function buildPicker(key){
   };
   return wrap;
 }
-form.append(buildPicker('cat'), buildPicker('empresa'), buildPicker('account'), buildPicker('lender'), buildPicker('person'));
+form.append(buildPicker('cat'), buildPicker('goal'), buildPicker('empresa'), buildPicker('account'), buildPicker('lender'), buildPicker('person'));
 
 /* Q8 monto, Q9 moneda, Q10 tasa */
 const inAmount = h('input', {id:'f-amount', type:'number', min:'0', max:MAX_AMOUNT, step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-amount'});
@@ -545,7 +556,7 @@ form.addEventListener('keydown', e => {
 });
 
 /* ---------- validación ---------- */
-const KEYORDER = ['date','time','type','cat','empresa','account','lender','person','amount','currency','rate','need','fixvar','note'];
+const KEYORDER = ['date','time','type','cat','goal','empresa','account','lender','person','amount','currency','rate','need','fixvar','note'];
 function validate(){
   const e = {};
   const pending = 'Escribe el nombre nuevo y pulsa «Agregar», o elige otra opción.';
@@ -1060,7 +1071,7 @@ async function createSheet(title){
   const j = await gapi('https://sheets.googleapis.com/v4/spreadsheets', {method:'POST', body:JSON.stringify({properties:{title}, sheets:[{properties:{title:TAB, gridProperties:{frozenRowCount:1}}}]})});
   const id = j.spreadsheetId;
   await gapi('https://www.googleapis.com/drive/v3/files/' + id + '?fields=id', {method:'PATCH', body:JSON.stringify({appProperties:{registroMov:'1', activa:'1'}})});
-  await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + id + '/values/' + encodeURIComponent(TAB + '!A1:R1') + '?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[COLS.map(c => c[1])]})});
+  await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + id + '/values/' + encodeURIComponent(TAB + '!A1:' + SHEET_LAST_COL + '1') + '?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[COLS.map(c => c[1])]})});
   return {id, name:j.properties.title, link:j.spreadsheetUrl};
 }
 async function persistActive(){
@@ -1147,6 +1158,21 @@ async function send(d, payload){
     if (!haveToken()) return {ok:false, fatal:true, auth:true, error:'Conecta Google Drive con el botón «Conectar Google Drive» para guardar en tu hoja.'};
     const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId;
     if (payload.action === 'ping'){ const j = await gapi(base + '?fields=properties.title'); return {ok:true, confirmed:true, tab:j.properties.title}; }
+    if (payload.action !== 'delete' && !d.metaHeaderReady){
+      const colRange = encodeURIComponent(TAB + '!' + SHEET_LAST_COL + ':' + SHEET_LAST_COL);
+      const column = await gapi(base + '/values/' + colRange);
+      const values = column.values || [];
+      const expected = COLS[COLS.length - 1][1];
+      const header = values.length ? values[0][0] : '';
+      if ((header && header !== expected) || (header !== expected && values.some(row => row.some(v => v !== '')))){
+        const e = new Error('No se pudo agregar la columna «' + expected + '»: la columna ' + SHEET_LAST_COL + ' ya contiene datos en tu hoja. Conserva una copia y libera esa columna para continuar.');
+        e.fatal = true; throw e;
+      }
+      if (header !== expected){
+        await gapi(base + '/values/' + encodeURIComponent(TAB + '!' + SHEET_LAST_COL + '1') + '?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[[expected]]})});
+      }
+      d.metaHeaderReady = true;
+    }
     const ids = await readIds(d);
     if (payload.action === 'delete'){
       const row = ids[payload.id];
@@ -1155,9 +1181,9 @@ async function send(d, payload){
     }
     const rows = payload.action === 'bulk' ? payload.rows : [payload.row];
     const updates = [], adds = [];
-    rows.forEach(r => { const row = ids[String(r[0])]; if (row) updates.push({range:TAB + '!A' + row + ':R' + row, values:[r]}); else adds.push(r); });
+    rows.forEach(r => { const row = ids[String(r[0])]; if (row) updates.push({range:TAB + '!A' + row + ':' + SHEET_LAST_COL + row, values:[r]}); else adds.push(r); });
     if (updates.length) await gapi(base + '/values:batchUpdate', {method:'POST', body:JSON.stringify({valueInputOption:'RAW', data:updates})});
-    if (adds.length) await gapi(base + '/values/' + encodeURIComponent(TAB + '!A:R') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {method:'POST', body:JSON.stringify({values:adds})});
+    if (adds.length) await gapi(base + '/values/' + encodeURIComponent(TAB + '!A:' + SHEET_LAST_COL) + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', {method:'POST', body:JSON.stringify({values:adds})});
     return {ok:true, confirmed:true};
   } catch (e) { return {ok:false, auth:!!e.auth, fatal:!!e.fatal || !!e.auth, error:friendly(e)}; }
 }
