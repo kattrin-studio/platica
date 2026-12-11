@@ -141,9 +141,9 @@ const INCOME = [
   ['Salario','Se asocia al nombre de la empresa'],['Beneficio empresarial',''],['Inversión',''],
   ['Regalos','Se asocia a quién lo dio'],['Devolución de préstamo','Se asocia a quién pagó']
 ];
-const SAVINGS_GOALS = ['Carro','Casa','Fondo de emergencia','Viajes','Educación','Jubilación','Emprendimiento','Salud','Otra meta'];
 const FOR_WHOM = ['YO','PAREJA','FAMILIA','AMIGOS'];
 const LOAN_DEBT = 'Préstamo de una persona';
+const MAX_SAVINGS_GOALS = 10;
 
 const freshDB = () => ({
   accounts: [
@@ -156,6 +156,7 @@ const freshDB = () => ({
   persons: ['Mamá','Papá'],
   companies: [],
   expenseExtra: [],
+  savingsGoals: ['Carro','Casa','Fondo de emergencia','Viajes','Educación','Jubilación','Emprendimiento','Salud','Otra meta'],
   currencies: ['COP','USD'],
   otherDebts: ['Cuota del apartamento']
 });
@@ -178,6 +179,7 @@ const KINDS = {
   person: {max:60, existing:() => DB.persons.map(n => ({value:n, label:n})), create:l => { DB.persons.push(l); return {value:l, label:l}; }},
   company:{max:80, existing:() => DB.companies.map(n => ({value:n, label:n})), create:l => { DB.companies.push(l); return {value:l, label:l}; }},
   expcat: {max:60, reserved:['otro'], existing:() => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra].map(n => ({value:n, label:n})), create:l => { DB.expenseExtra.push(l); return {value:l, label:l}; }},
+  savingGoal: {max:60, maxItems:MAX_SAVINGS_GOALS, existing:() => DB.savingsGoals.map(n => ({value:n, label:n})), create:l => { DB.savingsGoals.push(l); return {value:l, label:l}; }},
   currency:{max:10, existing:() => DB.currencies.map(n => ({value:n, label:n})), create:l => { DB.currencies.push(l); return {value:l, label:l}; }},
   debt:   {max:80, existing:() => [
             ...DB.accounts.filter(a => a.kind === 'card').map(a => ({value:'card:' + a.id, label:a.name})),
@@ -198,6 +200,7 @@ function tryAdd(kind, raw){
   const ex = K.existing();
   const hit = ex.find(e => norm(e.label) === n);
   if (hit) return {status:'exists', item:hit};
+  if (K.maxItems && ex.length >= K.maxItems) return {status:'limit', max:K.maxItems};
   let best = null, bd = 99;
   for (const e of ex){
     const en = norm(e.label), d = lev(en, n);
@@ -223,6 +226,7 @@ function addWidget(onAdded){
     const r = tryAdd(kind, input.value);
     if (r.status === 'empty') return say('Escribe un nombre.');
     if (r.status === 'reserved') return say('«Otro» no puede ser el nombre de una categoría. Escribe un nombre específico.');
+    if (r.status === 'limit') return say('Máximo de ' + r.max + ' metas de ahorro. Quita una que no esté en uso para agregar otra.');
     if (r.status === 'exists') return done(r.item, 'Ya existía «' + r.item.label + '»; se seleccionó la existente.');
     if (r.status === 'similar'){
       msg.textContent = '';
@@ -282,8 +286,10 @@ const P = {
   goal: {
     vis: s => s.type === 'ahorro',
     label: () => '¿A qué meta de ahorro va destinado?',
-    options: () => SAVINGS_GOALS.map(n => ({value:n, label:n})),
-    newKind: () => null,
+    options: () => DB.savingsGoals.map(n => ({value:n, label:n})),
+    newKind: () => DB.savingsGoals.length < MAX_SAVINGS_GOALS ? 'savingGoal' : null,
+    newLabel: () => 'Otra meta (crear nueva)…',
+    newInput: () => 'Nombre de la meta nueva',
     hint: () => ''
   },
   empresa: {
@@ -848,6 +854,7 @@ const LISTS = [
   ['Personas', 'person', () => DB.persons, 'Comparte la lista entre «Quién me prestó» y «Persona relacionada».'],
   ['Empresas', 'company', () => DB.companies, 'Se usan en ingresos de tipo Salario.'],
   ['Categorías de gasto', 'expcat', () => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra], 'Las nuevas se crean con «Otro» y no cambian movimientos anteriores.'],
+  ['Metas de ahorro', 'savingGoal', () => DB.savingsGoals, 'Se ofrecen al registrar un ahorro. Puedes tener hasta 10 metas; las que ya estén en uso no se pueden quitar.'],
   ['Monedas', 'currency', () => DB.currencies, 'Se guardan en mayúsculas.'],
   ['Otras deudas', 'debt', () => DB.otherDebts, 'La cuota del apartamento inicia aquí como otra deuda; regístrala como Pago de deuda, no como gasto de Hogar. Las tarjetas de crédito y «Préstamo de una persona» ya están incluidas automáticamente.']
 ];
@@ -856,19 +863,21 @@ function itemUsed(kind, name){
   if (kind === 'person') return records.some(r => r.form.person === name || r.form.lender === name) || S.person === name || S.lender === name;
   if (kind === 'company') return records.some(r => r.form.empresa === name) || S.empresa === name;
   if (kind === 'expcat') return records.some(r => r.form.type === 'gasto' && r.form.cat === name) || S.cat === name;
+  if (kind === 'savingGoal') return records.some(r => r.form.type === 'ahorro' && r.form.goal === name) || (S.type === 'ahorro' && S.goal === name);
   if (kind === 'currency') return records.some(r => r.form.currency === name) || S.currency === name;
   if (kind === 'debt') return records.some(r => r.form.type === 'deuda' && r.form.cat === 'other:' + name) || S.cat === 'other:' + name;
   return true;
 }
 function canShowRemove(kind, name){
   if (kind === 'expcat') return DB.expenseExtra.includes(name);
+  if (kind === 'savingGoal') return DB.savingsGoals.includes(name);
   if (kind === 'currency') return !['COP','USD'].includes(name);
   if (kind === 'debt') return DB.otherDebts.includes(name);
   return true;
 }
 function canRemoveItem(kind, name){ return canShowRemove(kind, name) && !itemUsed(kind, name); }
 function removeItem(kind, name){
-  const list = kind === 'person' ? DB.persons : kind === 'company' ? DB.companies : kind === 'expcat' ? DB.expenseExtra : kind === 'currency' ? DB.currencies : DB.otherDebts;
+  const list = kind === 'person' ? DB.persons : kind === 'company' ? DB.companies : kind === 'expcat' ? DB.expenseExtra : kind === 'savingGoal' ? DB.savingsGoals : kind === 'currency' ? DB.currencies : DB.otherDebts;
   const i = list.indexOf(name); if (i < 0 || !canRemoveItem(kind, name)) return;
   list.splice(i, 1); refreshChips(); update();
 }
