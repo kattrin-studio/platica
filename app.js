@@ -160,6 +160,7 @@ const freshDB = () => ({
 });
 const DB = freshDB();
 let accSeq = 2;
+const MAX_ACCOUNTS_PER_KIND = 20;
 const records = [];
 const accOf = id => DB.accounts.find(a => a.id === id);
 const accName = id => id === 'loan' ? 'Préstamo' : (accOf(id) || {name:''}).name;
@@ -788,7 +789,7 @@ function accNameTaken(name, exceptId){
 function accMsg(t){ $('#accMsg').textContent = t ? 'Aviso: ' + t : ''; }
 function renderAccounts(focusId){
   const box = $('#accBox'); box.replaceChildren();
-  const groups = [['Efectivo y billeteras', ['cash','nequi','daviplata']], ['Cuentas de ahorro (máximo 5)', ['savings']], ['Tarjetas de crédito (máximo 5)', ['card']]];
+  const groups = [['Efectivo y billeteras', ['cash','nequi','daviplata']], ['Cuentas de ahorro (máximo 20)', ['savings']], ['Tarjetas de crédito (máximo 20)', ['card']]];
   for (const [title, kinds] of groups){
     const list = DB.accounts.filter(a => kinds.includes(a.kind));
     box.append(h('h4', {class:'type-field-label section-gap', text:title}));
@@ -818,14 +819,14 @@ function renderAccounts(focusId){
       box.append(row);
     }
     if (kinds[0] === 'savings' || kinds[0] === 'card'){
-      const full = list.length >= 5;
+      const full = list.length >= MAX_ACCOUNTS_PER_KIND;
       box.append(h('button', {type:'button', class:'btn btn-secondary btn-sm', disabled:full, text:kinds[0] === 'savings' ? 'Agregar cuenta de ahorro' : 'Agregar tarjeta de crédito', onclick:() => {
         const base = kinds[0] === 'savings' ? 'Cuenta de ahorros ' : 'Tarjeta de crédito ';
         let n = 1; while (accNameTaken(base + n)) n++;
         const id = 'a' + (++accSeq);
         DB.accounts.push({id, name:base + n, kind:kinds[0]}); accMsg(''); update(); renderAccounts(id);
       }}));
-      if (full) box.append(h('p', {class:'help', text:'Llegaste al máximo de 5.'}));
+      if (full) box.append(h('p', {class:'help', text:'Llegaste al máximo de 20.'}));
     }
   }
   if (focusId){ const f = $('#acc-' + focusId); if (f){ f.focus(); f.select(); } }
