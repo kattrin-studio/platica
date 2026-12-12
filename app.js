@@ -251,7 +251,7 @@ function addWidget(onAdded){
 }
 
 /* ---------- estado del formulario ---------- */
-const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', need:'', fixvar:'', note:''});
+const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', need:'', fixvar:'', note:''});
 let S = blank(), editingId = null, attempted = false;
 
 const accGroup = a => a.kind === 'savings' ? 'Cuentas de ahorro' : a.kind === 'card' ? 'Tarjetas de crédito' : 'Efectivo y billeteras';
@@ -284,8 +284,9 @@ const P = {
     hint: s => { if (s.type === 'deuda') return 'Registra aquí el pago total, también cuando pagues una tarjeta de crédito; no registres ese pago como gasto. No se separan capital e intereses.'; const t = s.type === 'gasto' ? EXPENSE_BASE : s.type === 'ingreso' ? INCOME : []; const f = t.find(c => c[0] === s.cat); return f && f[1] ? (s.type === 'gasto' ? 'Ejemplos: ' : '') + f[1] + '.' : ''; }
   },
   goal: {
-    vis: s => s.type === 'ahorro',
-    label: () => '¿A qué meta de ahorro va destinado?',
+    vis: s => s.type === 'ahorro' || s.type === 'gasto' || (s.type === 'transf' && s.goalSource === 'si'),
+    label: s => s.type === 'gasto' || s.type === 'transf' ? '¿De qué meta salió este dinero?' : '¿A qué meta de ahorro va destinado?',
+    optional: s => s.type === 'gasto',
     options: () => DB.savingsGoals.map(n => ({value:n, label:n})),
     newKind: () => DB.savingsGoals.length < MAX_SAVINGS_GOALS ? 'savingGoal' : null,
     newLabel: () => 'Otra meta (crear nueva)…',
@@ -334,6 +335,7 @@ const PORDER = ['cat','goal','empresa','account','lender','person','currency'];
 const resetVal = k => k === 'currency' ? 'COP' : '';
 
 function sanitize(){
+  if (S.type !== 'transf') S.goalSource = '';
   for (const k of PORDER){
     const d = P[k];
     if (!d.vis(S)){ S[k] = resetVal(k); continue; }
@@ -370,7 +372,7 @@ function buildRow(s, id, registrado){
   const cop = copOf(s);
   return {
     id, fecha:s.date, hora:s.time, franja:franja(s.time), tipo:TYPES[s.type],
-    categoria:catLabel(s), meta:s.type === 'ahorro' ? s.goal : '', empresa:s.empresa || '', cuenta:accName(s.account),
+    categoria:catLabel(s), meta:s.type === 'ahorro' || s.type === 'gasto' || (s.type === 'transf' && s.goalSource === 'si') ? s.goal : '', empresa:s.empresa || '', cuenta:accName(s.account),
     quien:s.lender || '', persona:s.person || '',
     monto:fromScaled(toScaled(s.amount, 2), 2, false), moneda:s.currency,
     tasa:s.currency === 'COP' ? '1' : fromScaled(toScaled(s.rate, 4), 4, true),
@@ -461,7 +463,11 @@ function commitClock(){if(clockMinuteInput.value!==''&&Number.isInteger(Number(c
 const selType = h('select', {id:'f-type', class:'input', 'aria-describedby':'e-type'},
   h('option', {value:'', text:'Selecciona…', disabled:true, selected:true}),
   TYPE_ORDER.map(k => h('option', {value:k, text:TYPES[k]})));
-selType.addEventListener('change', () => { S.type = selType.value; update(); });
+selType.addEventListener('change', () => {
+  if (S.type !== selType.value){ S.goal = ''; S.goalSource = ''; }
+  S.type = selType.value;
+  update();
+});
 form.append(mkField('type', h('label', {for:'f-type', text:'Tipo de movimiento'}), [selType], selType));
 
 /* pickers */
@@ -510,11 +516,13 @@ function buildPicker(key){
       if (isNew) widget.configure(nk, def.newInput(S));
       hint.textContent = def.hint(S);
       hint.hidden = !hint.textContent;
+      if (def.optional && def.optional(S)) lab.append(h('span', {class:'opt', text:'(opcional)'}));
     }
   };
   return wrap;
 }
-form.append(buildPicker('cat'), buildPicker('goal'), buildPicker('empresa'), buildPicker('account'), buildPicker('lender'), buildPicker('person'));
+const rGoalSource = buildRadios('goalSource', '¿Este dinero sale de una meta de ahorro? (opcional)', [['si','Sí'],['no','No']], 'goalSource');
+form.append(buildPicker('cat'), rGoalSource.fs, buildPicker('goal'), buildPicker('empresa'), buildPicker('account'), buildPicker('lender'), buildPicker('person'));
 
 /* Q8 monto, Q9 moneda, Q10 tasa */
 const inAmount = h('input', {id:'f-amount', type:'number', min:'0', max:MAX_AMOUNT, step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-amount'});
@@ -579,7 +587,7 @@ function validate(){
     if (!S.type && k !== 'currency') continue;
     if (!P[k].vis(S)) continue;
     if (S[k] === '__new__') e[k] = pending;
-    else if (!S[k]) e[k] = 'Esta respuesta es obligatoria.';
+    else if (!S[k] && !(P[k].optional && P[k].optional(S))) e[k] = 'Esta respuesta es obligatoria.';
   }
   if ((S.type === 'transf' || S.type === 'ahorro') && S.account && S.cat && S.account === S.cat){
     e.account = 'La cuenta de origen no puede ser la misma que la de destino.';
@@ -635,6 +643,8 @@ function update(){
   copOut.hidden = false;
   copOut.textContent = S.currency === 'COP' ? (cop != null ? 'Monto en COP: ' + fmtNum(fromScaled(cop, 2, false)) + ' (tasa 1)' : '') : (cop != null ? 'Monto en COP = monto × tasa = ' + fmtNum(fromScaled(cop, 2, false)) + ' COP' : 'Escribe el monto y la tasa para calcular el monto en COP.');
   const g = S.type === 'gasto';
+  rGoalSource.fs.hidden = S.type !== 'transf';
+  rGoalSource.inputs.forEach(x => x[0].checked = S.goalSource === x[0].value);
   rNeed.fs.hidden = !g; rFix.fs.hidden = !g;
   rNeed.inputs.forEach(x => x[0].checked = S.need === x[0].value);
   rFix.inputs.forEach(x => x[0].checked = S.fixvar === x[0].value);
@@ -854,7 +864,7 @@ const LISTS = [
   ['Personas', 'person', () => DB.persons, 'Comparte la lista entre «Quién me prestó» y «Persona relacionada».'],
   ['Empresas', 'company', () => DB.companies, 'Se usan en ingresos de tipo Salario.'],
   ['Categorías de gasto', 'expcat', () => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra], 'Las nuevas se crean con «Otro» y no cambian movimientos anteriores.'],
-  ['Metas de ahorro', 'savingGoal', () => DB.savingsGoals, 'Se ofrecen al registrar un ahorro. Puedes tener hasta 10 metas; las que ya estén en uso no se pueden quitar.'],
+  ['Metas de ahorro', 'savingGoal', () => DB.savingsGoals, 'Se ofrecen al registrar un ahorro, un gasto o una transferencia desde una meta. Puedes tener hasta 10 metas; las que ya estén en uso no se pueden quitar.'],
   ['Monedas', 'currency', () => DB.currencies, 'Se guardan en mayúsculas.'],
   ['Otras deudas', 'debt', () => DB.otherDebts, 'La cuota del apartamento inicia aquí como otra deuda; regístrala como Pago de deuda, no como gasto de Hogar. Las tarjetas de crédito y «Préstamo de una persona» ya están incluidas automáticamente.']
 ];
@@ -863,7 +873,7 @@ function itemUsed(kind, name){
   if (kind === 'person') return records.some(r => r.form.person === name || r.form.lender === name) || S.person === name || S.lender === name;
   if (kind === 'company') return records.some(r => r.form.empresa === name) || S.empresa === name;
   if (kind === 'expcat') return records.some(r => r.form.type === 'gasto' && r.form.cat === name) || S.cat === name;
-  if (kind === 'savingGoal') return records.some(r => r.form.type === 'ahorro' && r.form.goal === name) || (S.type === 'ahorro' && S.goal === name);
+  if (kind === 'savingGoal') return records.some(r => r.form.goal === name) || S.goal === name;
   if (kind === 'currency') return records.some(r => r.form.currency === name) || S.currency === name;
   if (kind === 'debt') return records.some(r => r.form.type === 'deuda' && r.form.cat === 'other:' + name) || S.cat === 'other:' + name;
   return true;
