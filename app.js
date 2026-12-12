@@ -143,7 +143,7 @@ const INCOME = [
 ];
 const FOR_WHOM = ['YO','PAREJA','FAMILIA','AMIGOS'];
 const LOAN_DEBT = 'Préstamo de una persona';
-const MAX_SAVINGS_GOALS = 10;
+const MAX_SAVINGS_GOALS = 16;
 
 const freshDB = () => ({
   accounts: [
@@ -864,7 +864,7 @@ const LISTS = [
   ['Personas', 'person', () => DB.persons, 'Comparte la lista entre «Quién me prestó» y «Persona relacionada».'],
   ['Empresas', 'company', () => DB.companies, 'Se usan en ingresos de tipo Salario.'],
   ['Categorías de gasto', 'expcat', () => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra], 'Las nuevas se crean con «Otro» y no cambian movimientos anteriores.'],
-  ['Metas de ahorro', 'savingGoal', () => DB.savingsGoals, 'Se ofrecen al registrar un ahorro, un gasto o una transferencia desde una meta. Puedes tener hasta 10 metas; las que ya estén en uso no se pueden quitar.'],
+  ['Metas de ahorro', 'savingGoal', () => DB.savingsGoals, 'Se ofrecen al registrar un ahorro, un gasto o una transferencia desde una meta. Puedes tener hasta 16 metas; las que ya estén en uso no se pueden quitar.'],
   ['Monedas', 'currency', () => DB.currencies, 'Se guardan en mayúsculas.'],
   ['Otras deudas', 'debt', () => DB.otherDebts, 'La cuota del apartamento inicia aquí como otra deuda; regístrala como Pago de deuda, no como gasto de Hogar. Las tarjetas de crédito y «Préstamo de una persona» ya están incluidas automáticamente.']
 ];
