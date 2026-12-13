@@ -1054,7 +1054,7 @@ const NUMERIC_KEYS = ['monto', 'tasa', 'montoCop'];
 const haveToken = () => !!DRIVE.token && Date.now() < DRIVE.exp - 60000;
 const driveMsg = t => { $('#sheetMsg').textContent = t; if (!$('#authBar').hidden) $('#authBarText').textContent = t; };
 function resetDrive(){ DRIVE.token = ''; DRIVE.exp = 0; DRIVE.ready = false; DRIVE.loading = false; }
-function newDest(){ return {id:'d' + (++SHEET.seq), sheetId:'', name:'', link:'', flag:false, tabId:null, synced:{}, queue:[], inflight:null, busy:false, error:'', fatal:false, auth:false, attempts:0, timer:null, lastOk:'', unconfirmed:false}; }
+function newDest(){ return {id:'d' + (++SHEET.seq), sheetId:'', name:'', link:'', flag:false, tabId:null, dateFormatReady:false, synced:{}, queue:[], inflight:null, busy:false, error:'', fatal:false, auth:false, attempts:0, timer:null, lastOk:'', unconfirmed:false}; }
 const activeDest = () => SHEET.dests.find(d => d.id === SHEET.activeId) || null;
 function friendly(e){
   if (e && e.auth) return 'Tu conexión con Google Drive venció. Pulsa «Conectar Google Drive».';
@@ -1136,13 +1136,22 @@ async function loadSheets(){
   finally { DRIVE.loading = false; renderSync(); }
 }
 
+function sheetDateValue(value){
+  const match = String(value == null ? '' : value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) throw new Error('La fecha debe tener el formato AAAA-MM-DD.');
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
+    throw new Error('La fecha no es válida.');
+  }
+  return (date.getTime() - Date.UTC(1899, 11, 30)) / 86400000;
+}
 const sheetRow = r => COLS.map(([k]) => {
   const v = r[k];
   if (NUMERIC_KEYS.includes(k) && v !== '' && v != null) return Number(v);
-  if (k === 'fecha') {
-    const match = String(v == null ? '' : v).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    return match ? match[3] + '/' + match[2] + '/' + match[1] : String(v == null ? '' : v);
-  }
+  if (k === 'fecha') return sheetDateValue(v);
   return String(v == null ? '' : v);
 });
 const queuedIds = d => { const s = new Set(); d.queue.forEach(o => (o.type === 'bulk' ? o.ids : [o.id]).forEach(i => s.add(i))); return s; };
@@ -1172,6 +1181,19 @@ async function ensureTabId(d){
   if (!t){ const e = new Error('No se encontró la pestaña «' + TAB + '» en la hoja. No la cambies de nombre.'); e.fatal = true; throw e; }
   d.tabId = t.sheetId; return d.tabId;
 }
+async function ensureDateColumnFormat(d){
+  if (d.dateFormatReady) return;
+  const tabId = await ensureTabId(d);
+  await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId + ':batchUpdate', {
+    method:'POST',
+    body:JSON.stringify({requests:[{repeatCell:{
+      range:{sheetId:tabId, startRowIndex:1, startColumnIndex:1, endColumnIndex:2},
+      cell:{userEnteredFormat:{numberFormat:{type:'DATE', pattern:'dd/MM/yyyy'}}},
+      fields:'userEnteredFormat.numberFormat'
+    }}]})
+  });
+  d.dateFormatReady = true;
+}
 async function send(d, payload){
   try {
     if (!haveToken()) return {ok:false, fatal:true, auth:true, error:'Conecta Google Drive con el botón «Conectar Google Drive» para guardar en tu hoja.'};
@@ -1192,6 +1214,7 @@ async function send(d, payload){
       }
       d.metaHeaderReady = true;
     }
+    if (payload.action !== 'delete') await ensureDateColumnFormat(d);
     const ids = await readIds(d);
     if (payload.action === 'delete'){
       const row = ids[payload.id];
