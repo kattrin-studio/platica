@@ -166,6 +166,12 @@ const MAX_ACCOUNTS_PER_KIND = 20;
 const records = [];
 const accOf = id => DB.accounts.find(a => a.id === id);
 const accName = id => id === 'loan' ? 'Préstamo' : (accOf(id) || {name:''}).name;
+function accountClassification(id){
+  const account = accOf(id);
+  if (id === 'loan' || (account && account.kind === 'card')) return 'DEUDAS';
+  if (account && ['cash','nequi','daviplata','savings'].includes(account.kind)) return 'DISPONIBLE';
+  return '';
+}
 const lenders = () => [...new Set(records.map(r => r.row.quien).filter(Boolean))];
 
 /* ---------- alta de opciones con prevención de duplicados ---------- */
@@ -373,7 +379,7 @@ function buildRow(s, id, registrado){
   return {
     id, fecha:s.date, hora:s.time, franja:franja(s.time), tipo:TYPES[s.type],
     categoria:catLabel(s), meta:s.type === 'ahorro' || s.type === 'gasto' || (s.type === 'transf' && s.goalSource === 'si') ? s.goal : '', empresa:s.empresa || '', cuenta:accName(s.account),
-    quien:s.lender || '', persona:s.person || '',
+    quien:s.lender || '', persona:s.person || '', clasificacion:accountClassification(s.account),
     monto:fromScaled(toScaled(s.amount, 2), 2, false), moneda:s.currency,
     tasa:s.currency === 'COP' ? '1' : fromScaled(toScaled(s.rate, 4), 4, true),
     montoCop:fromScaled(cop, 2, false),
@@ -386,13 +392,13 @@ const COLS = [
   ['id','ID'],['fecha','Fecha'],['hora','Hora'],['franja','Franja del día'],['tipo','Tipo de movimiento'],
   ['categoria','Categoría'],['empresa','Empresa'],['cuenta','Cuenta o medio de pago'],['quien','Quién me prestó'],
   ['persona','Persona relacionada / Para quién'],['monto','Monto'],['moneda','Moneda'],['tasa','Tasa de cambio'],
-  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro']
+  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)']
 ];
 const SHEET_LAST_COL = String.fromCharCode(64 + COLS.length);
 function summaryPairs(r){
   const out = [];
   for (const [k, label] of COLS){
-    if (k === 'meta') continue;
+    if (k === 'meta' || k === 'clasificacion') continue;
     if (k === 'id' && !r.id) continue;
     let v = r[k];
     if (v === '' || v == null) continue;
@@ -1054,7 +1060,7 @@ const NUMERIC_KEYS = ['monto', 'tasa', 'montoCop'];
 const haveToken = () => !!DRIVE.token && Date.now() < DRIVE.exp - 60000;
 const driveMsg = t => { $('#sheetMsg').textContent = t; if (!$('#authBar').hidden) $('#authBarText').textContent = t; };
 function resetDrive(){ DRIVE.token = ''; DRIVE.exp = 0; DRIVE.ready = false; DRIVE.loading = false; }
-function newDest(){ return {id:'d' + (++SHEET.seq), sheetId:'', name:'', link:'', flag:false, tabId:null, dateFormatReady:false, synced:{}, queue:[], inflight:null, busy:false, error:'', fatal:false, auth:false, attempts:0, timer:null, lastOk:'', unconfirmed:false}; }
+function newDest(){ return {id:'d' + (++SHEET.seq), sheetId:'', name:'', link:'', flag:false, tabId:null, dateFormatReady:false, headersReady:false, synced:{}, queue:[], inflight:null, busy:false, error:'', fatal:false, auth:false, attempts:0, timer:null, lastOk:'', unconfirmed:false}; }
 const activeDest = () => SHEET.dests.find(d => d.id === SHEET.activeId) || null;
 function friendly(e){
   if (e && e.auth) return 'Tu conexión con Google Drive venció. Pulsa «Conectar Google Drive».';
@@ -1199,20 +1205,27 @@ async function send(d, payload){
     if (!haveToken()) return {ok:false, fatal:true, auth:true, error:'Conecta Google Drive con el botón «Conectar Google Drive» para guardar en tu hoja.'};
     const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId;
     if (payload.action === 'ping'){ const j = await gapi(base + '?fields=properties.title'); return {ok:true, confirmed:true, tab:j.properties.title}; }
-    if (payload.action !== 'delete' && !d.metaHeaderReady){
-      const colRange = encodeURIComponent(TAB + '!' + SHEET_LAST_COL + ':' + SHEET_LAST_COL);
+    if (payload.action !== 'delete' && !d.headersReady){
+      const firstAddedColIndex = COLS.length - 2;
+      const firstAddedCol = String.fromCharCode(65 + firstAddedColIndex);
+      const colRange = encodeURIComponent(TAB + '!' + firstAddedCol + ':' + SHEET_LAST_COL);
       const column = await gapi(base + '/values/' + colRange);
       const values = column.values || [];
-      const expected = COLS[COLS.length - 1][1];
-      const header = values.length ? values[0][0] : '';
-      if ((header && header !== expected) || (header !== expected && values.some(row => row.some(v => v !== '')))){
-        const e = new Error('No se pudo agregar la columna «' + expected + '»: la columna ' + SHEET_LAST_COL + ' ya contiene datos en tu hoja. Conserva una copia y libera esa columna para continuar.');
-        e.fatal = true; throw e;
+      for (let i = 0; i < 2; i++){
+        const colIndex = firstAddedColIndex + i;
+        const colLetter = String.fromCharCode(65 + colIndex);
+        const expected = COLS[colIndex][1];
+        const header = values.length && values[0][i] != null ? values[0][i] : '';
+        const hasData = values.slice(1).some(row => row[i] != null && row[i] !== '');
+        if ((header && header !== expected) || (header !== expected && hasData)){
+          const e = new Error('No se pudo agregar la columna «' + expected + '»: la columna ' + colLetter + ' ya contiene datos en tu hoja. Conserva una copia y libera esa columna para continuar.');
+          e.fatal = true; throw e;
+        }
+        if (header !== expected){
+          await gapi(base + '/values/' + encodeURIComponent(TAB + '!' + colLetter + '1') + '?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[[expected]]})});
+        }
       }
-      if (header !== expected){
-        await gapi(base + '/values/' + encodeURIComponent(TAB + '!' + SHEET_LAST_COL + '1') + '?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[[expected]]})});
-      }
-      d.metaHeaderReady = true;
+      d.headersReady = true;
     }
     if (payload.action !== 'delete') await ensureDateColumnFormat(d);
     const ids = await readIds(d);
