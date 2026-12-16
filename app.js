@@ -257,7 +257,7 @@ function addWidget(onAdded){
 }
 
 /* ---------- estado del formulario ---------- */
-const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', need:'', fixvar:'', note:''});
+const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', need:'', fixvar:'', note:''});
 let S = blank(), editingId = null, attempted = false;
 
 const accGroup = a => a.kind === 'savings' ? 'Cuentas de ahorro' : a.kind === 'card' ? 'Tarjetas de crédito' : 'Efectivo y billeteras';
@@ -342,6 +342,8 @@ const resetVal = k => k === 'currency' ? 'COP' : '';
 
 function sanitize(){
   if (S.type !== 'transf') S.goalSource = '';
+  const cardPayment = S.type === 'gasto' && !!accOf(S.account) && accOf(S.account).kind === 'card';
+  if (!cardPayment){ S.interest = ''; S.installments = ''; }
   for (const k of PORDER){
     const d = P[k];
     if (!d.vis(S)){ S[k] = resetVal(k); continue; }
@@ -385,6 +387,8 @@ function buildRow(s, id, registrado){
     montoCop:fromScaled(cop, 2, false),
     deseo:s.type === 'gasto' ? (s.need === 'no' ? 'Necesidad' : 'Deseo') : '',
     fijo:s.type === 'gasto' ? (s.fixvar === 'fijo' ? 'Fijo' : 'Variable') : '',
+    intereses:s.interest ? (s.interest === 'si' ? 'Sí' : 'No') : '',
+    cuotas:s.installments || '',
     nota:s.note.trim(), registrado
   };
 }
@@ -392,7 +396,7 @@ const COLS = [
   ['id','ID'],['fecha','Fecha'],['hora','Hora'],['franja','Franja del día'],['tipo','Tipo de movimiento'],
   ['categoria','Categoría'],['empresa','Empresa'],['cuenta','Cuenta o medio de pago'],['quien','Quién me prestó'],
   ['persona','Persona relacionada / Para quién'],['monto','Monto'],['moneda','Moneda'],['tasa','Tasa de cambio'],
-  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)']
+  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)'],['intereses','¿Aplica intereses?'],['cuotas','Número de cuotas']
 ];
 const SHEET_LAST_COL = String.fromCharCode(64 + COLS.length);
 function summaryPairs(r){
@@ -559,6 +563,13 @@ rNeed.fs.insertBefore(needOut, blocks.need.err);
 const rFix = buildRadios('fixvar', 'Fijo o variable', [['fijo','Fijo'],['variable','Variable']], 'fixvar');
 form.append(rNeed.fs, rFix.fs);
 
+/* Preguntas de tarjeta de crédito */
+const rInterest = buildRadios('interest', '¿Aplica intereses?', [['si','Sí'],['no','No']], 'interest');
+const inInstallments = h('input', {id:'f-installments', type:'number', min:'1', max:'36', step:'1', inputmode:'numeric', class:'input', 'aria-describedby':'e-installments'});
+inInstallments.addEventListener('input', () => { S.installments = inInstallments.value; update(); });
+const fInstallments = mkField('installments', h('label', {for:'f-installments', text:'Número de cuotas'}), [inInstallments], h('div', {}, inInstallments, h('p', {class:'help', text:'Entre 1 y 36 cuotas.'})));
+form.append(rInterest.fs, fInstallments);
+
 /* Q13 nota */
 const inNote = h('input', {id:'f-note', type:'text', class:'input', maxlength:'200', 'aria-describedby':'e-note'});
 const noteCount = h('p', {class:'help'});
@@ -576,7 +587,7 @@ form.addEventListener('keydown', e => {
 });
 
 /* ---------- validación ---------- */
-const KEYORDER = ['date','time','type','cat','goal','empresa','account','lender','person','amount','currency','rate','need','fixvar','note'];
+const KEYORDER = ['date','time','type','cat','goal','empresa','account','lender','person','amount','currency','rate','need','fixvar','interest','installments','note'];
 function validate(){
   const e = {};
   const pending = 'Escribe el nombre nuevo y pulsa «Agregar», o elige otra opción.';
@@ -614,6 +625,15 @@ function validate(){
   if (S.type === 'gasto'){
     if (!S.need) e.need = 'Responde esta pregunta.';
     if (!S.fixvar) e.fixvar = 'Elige Fijo o Variable.';
+  }
+  const cardPayment = S.type === 'gasto' && !!accOf(S.account) && accOf(S.account).kind === 'card';
+  if (cardPayment){
+    if (!S.interest) e.interest = 'Responde si aplica intereses.';
+    if (!S.installments) e.installments = 'Indica el número de cuotas.';
+    else {
+      const installments = Number(S.installments);
+      if (!Number.isInteger(installments) || installments < 1 || installments > 36) e.installments = 'El número de cuotas debe estar entre 1 y 36.';
+    }
   }
   if (S.note.length > 200) e.note = 'Máximo 200 caracteres.';
   return e;
@@ -654,6 +674,10 @@ function update(){
   rNeed.fs.hidden = !g; rFix.fs.hidden = !g;
   rNeed.inputs.forEach(x => x[0].checked = S.need === x[0].value);
   rFix.inputs.forEach(x => x[0].checked = S.fixvar === x[0].value);
+  const cardPayment = g && !!accOf(S.account) && accOf(S.account).kind === 'card';
+  rInterest.fs.hidden = !cardPayment; fInstallments.hidden = !cardPayment;
+  rInterest.inputs.forEach(x => x[0].checked = S.interest === x[0].value);
+  if (inInstallments.value !== S.installments) inInstallments.value = S.installments;
   needOut.hidden = !S.need;
   needOut.textContent = S.need ? 'Se guardará como: ' + (S.need === 'si' ? 'Deseo' : 'Necesidad') : '';
   blocks.note.wrap.hidden = false;
@@ -1056,7 +1080,7 @@ const TAB = 'Movimientos';
 const DRIVE = {token:'', exp:0, ready:false, loading:false};
 let tokenClient = null;
 const SHEET = {dests:[], activeId:'', seq:0};
-const NUMERIC_KEYS = ['monto', 'tasa', 'montoCop'];
+const NUMERIC_KEYS = ['monto', 'tasa', 'montoCop', 'cuotas'];
 const haveToken = () => !!DRIVE.token && Date.now() < DRIVE.exp - 60000;
 const driveMsg = t => { $('#sheetMsg').textContent = t; if (!$('#authBar').hidden) $('#authBarText').textContent = t; };
 function resetDrive(){ DRIVE.token = ''; DRIVE.exp = 0; DRIVE.ready = false; DRIVE.loading = false; }
