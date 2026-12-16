@@ -257,7 +257,7 @@ function addWidget(onAdded){
 }
 
 /* ---------- estado del formulario ---------- */
-const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', need:'', fixvar:'', note:''});
+const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', note:''});
 let S = blank(), editingId = null, attempted = false;
 
 const accGroup = a => a.kind === 'savings' ? 'Cuentas de ahorro' : a.kind === 'card' ? 'Tarjetas de crédito' : 'Efectivo y billeteras';
@@ -344,6 +344,8 @@ function sanitize(){
   if (S.type !== 'transf') S.goalSource = '';
   const cardPayment = S.type === 'gasto' && !!accOf(S.account) && accOf(S.account).kind === 'card';
   if (!cardPayment){ S.interest = ''; S.installments = ''; }
+  const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan');
+  if (!personalLoan) S.firstInstallmentDate = '';
   for (const k of PORDER){
     const d = P[k];
     if (!d.vis(S)){ S[k] = resetVal(k); continue; }
@@ -389,6 +391,7 @@ function buildRow(s, id, registrado){
     fijo:s.type === 'gasto' ? (s.fixvar === 'fijo' ? 'Fijo' : 'Variable') : '',
     intereses:s.interest ? (s.interest === 'si' ? 'Sí' : 'No') : '',
     cuotas:s.installments || '',
+    primeraCuota:s.firstInstallmentDate || '',
     nota:s.note.trim(), registrado
   };
 }
@@ -396,7 +399,7 @@ const COLS = [
   ['id','ID'],['fecha','Fecha'],['hora','Hora'],['franja','Franja del día'],['tipo','Tipo de movimiento'],
   ['categoria','Categoría'],['empresa','Empresa'],['cuenta','Cuenta o medio de pago'],['quien','Quién me prestó'],
   ['persona','Persona relacionada / Para quién'],['monto','Monto'],['moneda','Moneda'],['tasa','Tasa de cambio'],
-  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)'],['intereses','¿Aplica intereses?'],['cuotas','Número de cuotas']
+  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)'],['intereses','¿Aplica intereses?'],['cuotas','Número de cuotas'],['primeraCuota','Fecha de la primera cuota acordada']
 ];
 const SHEET_LAST_COL = String.fromCharCode(64 + COLS.length);
 function summaryPairs(r){
@@ -568,7 +571,11 @@ const rInterest = buildRadios('interest', '¿Aplica intereses?', [['si','Sí'],[
 const inInstallments = h('input', {id:'f-installments', type:'number', min:'1', max:'36', step:'1', inputmode:'numeric', class:'input', 'aria-describedby':'e-installments'});
 inInstallments.addEventListener('input', () => { S.installments = inInstallments.value; update(); });
 const fInstallments = mkField('installments', h('label', {for:'f-installments', text:'Número de cuotas'}), [inInstallments], h('div', {}, inInstallments, h('p', {class:'help', text:'Entre 1 y 36 cuotas.'})));
-form.append(rInterest.fs, fInstallments);
+
+const inFirstInstallmentDate = h('input', {id:'f-firstInstallmentDate', type:'date', class:'input', 'aria-describedby':'e-firstInstallmentDate'});
+inFirstInstallmentDate.addEventListener('input', () => { S.firstInstallmentDate = inFirstInstallmentDate.value; update(); });
+const fFirstInstallmentDate = mkField('firstInstallmentDate', h('label', {for:'f-firstInstallmentDate', text:'Fecha de la primera cuota acordada'}, h('span', {class:'opt', text:' (opcional)'})), [inFirstInstallmentDate], h('div', {}, inFirstInstallmentDate, h('p', {class:'help', text:'Completar solo para préstamos personales; en compras con tarjeta, dejar en blanco.'})));
+form.append(rInterest.fs, fInstallments, fFirstInstallmentDate);
 
 /* Q13 nota */
 const inNote = h('input', {id:'f-note', type:'text', class:'input', maxlength:'200', 'aria-describedby':'e-note'});
@@ -587,7 +594,7 @@ form.addEventListener('keydown', e => {
 });
 
 /* ---------- validación ---------- */
-const KEYORDER = ['date','time','type','cat','goal','empresa','account','lender','person','amount','currency','rate','need','fixvar','interest','installments','note'];
+const KEYORDER = ['date','time','type','cat','goal','empresa','account','lender','person','amount','currency','rate','need','fixvar','interest','installments','firstInstallmentDate','note'];
 function validate(){
   const e = {};
   const pending = 'Escribe el nombre nuevo y pulsa «Agregar», o elige otra opción.';
@@ -678,6 +685,9 @@ function update(){
   rInterest.fs.hidden = !cardPayment; fInstallments.hidden = !cardPayment;
   rInterest.inputs.forEach(x => x[0].checked = S.interest === x[0].value);
   if (inInstallments.value !== S.installments) inInstallments.value = S.installments;
+  const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan');
+  fFirstInstallmentDate.hidden = !personalLoan;
+  if (inFirstInstallmentDate.value !== S.firstInstallmentDate) inFirstInstallmentDate.value = S.firstInstallmentDate;
   needOut.hidden = !S.need;
   needOut.textContent = S.need ? 'Se guardará como: ' + (S.need === 'si' ? 'Deseo' : 'Necesidad') : '';
   blocks.note.wrap.hidden = false;
@@ -1182,6 +1192,7 @@ const sheetRow = r => COLS.map(([k]) => {
   const v = r[k];
   if (NUMERIC_KEYS.includes(k) && v !== '' && v != null) return Number(v);
   if (k === 'fecha') return sheetDateValue(v);
+  if (k === 'primeraCuota') return v ? sheetDateValue(v) : '';
   return String(v == null ? '' : v);
 });
 const queuedIds = d => { const s = new Set(); d.queue.forEach(o => (o.type === 'bulk' ? o.ids : [o.id]).forEach(i => s.add(i))); return s; };
@@ -1230,12 +1241,12 @@ async function send(d, payload){
     const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId;
     if (payload.action === 'ping'){ const j = await gapi(base + '?fields=properties.title'); return {ok:true, confirmed:true, tab:j.properties.title}; }
     if (payload.action !== 'delete' && !d.headersReady){
-      const firstAddedColIndex = COLS.length - 2;
+      const firstAddedColIndex = COLS.length - 3;
       const firstAddedCol = String.fromCharCode(65 + firstAddedColIndex);
       const colRange = encodeURIComponent(TAB + '!' + firstAddedCol + ':' + SHEET_LAST_COL);
       const column = await gapi(base + '/values/' + colRange);
       const values = column.values || [];
-      for (let i = 0; i < 2; i++){
+      for (let i = 0; i < 3; i++){
         const colIndex = firstAddedColIndex + i;
         const colLetter = String.fromCharCode(65 + colIndex);
         const expected = COLS[colIndex][1];
