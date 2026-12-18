@@ -343,7 +343,9 @@ const resetVal = k => k === 'currency' ? 'COP' : '';
 function sanitize(){
   if (S.type !== 'transf') S.goalSource = '';
   const cardPayment = S.type === 'gasto' && !!accOf(S.account) && accOf(S.account).kind === 'card';
-  if (!cardPayment){ S.interest = ''; S.installments = ''; }
+  const loanExpense = S.type === 'gasto' && S.account === 'loan';
+  if (!cardPayment) S.interest = '';
+  if (!cardPayment && !loanExpense) S.installments = '';
   const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan');
   if (!personalLoan) S.firstInstallmentDate = '';
   for (const k of PORDER){
@@ -570,7 +572,8 @@ form.append(rNeed.fs, rFix.fs);
 const rInterest = buildRadios('interest', '¿Aplica intereses?', [['si','Sí'],['no','No']], 'interest');
 const inInstallments = h('input', {id:'f-installments', type:'number', min:'1', max:'36', step:'1', inputmode:'numeric', class:'input', 'aria-describedby':'e-installments'});
 inInstallments.addEventListener('input', () => { S.installments = inInstallments.value; update(); });
-const fInstallments = mkField('installments', h('label', {for:'f-installments', text:'Número de cuotas'}), [inInstallments], h('div', {}, inInstallments, h('p', {class:'help', text:'Entre 1 y 36 cuotas.'})));
+const installmentsLabel = h('label', {for:'f-installments', text:'Número de cuotas'});
+const fInstallments = mkField('installments', installmentsLabel, [inInstallments], h('div', {}, inInstallments, h('p', {class:'help', text:'Entre 1 y 36 cuotas.'})));
 
 const inFirstInstallmentDate = h('input', {id:'f-firstInstallmentDate', type:'date', class:'input', 'aria-describedby':'e-firstInstallmentDate'});
 inFirstInstallmentDate.addEventListener('input', () => { S.firstInstallmentDate = inFirstInstallmentDate.value; update(); });
@@ -634,10 +637,12 @@ function validate(){
     if (!S.fixvar) e.fixvar = 'Elige Fijo o Variable.';
   }
   const cardPayment = S.type === 'gasto' && !!accOf(S.account) && accOf(S.account).kind === 'card';
-  if (cardPayment){
-    if (!S.interest) e.interest = 'Responde si aplica intereses.';
-    if (!S.installments) e.installments = 'Indica el número de cuotas.';
-    else {
+  const loanExpense = S.type === 'gasto' && S.account === 'loan';
+  if (cardPayment && !S.interest) e.interest = 'Responde si aplica intereses.';
+  if (cardPayment || loanExpense){
+    if (inInstallments.validity.badInput) e.installments = 'Indica un número entero entre 1 y 36.';
+    else if (cardPayment && !S.installments) e.installments = 'Indica el número de cuotas.';
+    else if (S.installments) {
       const installments = Number(S.installments);
       if (!Number.isInteger(installments) || installments < 1 || installments > 36) e.installments = 'El número de cuotas debe estar entre 1 y 36.';
     }
@@ -682,7 +687,11 @@ function update(){
   rNeed.inputs.forEach(x => x[0].checked = S.need === x[0].value);
   rFix.inputs.forEach(x => x[0].checked = S.fixvar === x[0].value);
   const cardPayment = g && !!accOf(S.account) && accOf(S.account).kind === 'card';
-  rInterest.fs.hidden = !cardPayment; fInstallments.hidden = !cardPayment;
+  const loanExpense = g && S.account === 'loan';
+  rInterest.fs.hidden = !cardPayment;
+  fInstallments.hidden = !cardPayment && !loanExpense;
+  installmentsLabel.replaceChildren('Número de cuotas');
+  if (loanExpense) installmentsLabel.append(h('span', {class:'opt', text:' (opcional)'}));
   rInterest.inputs.forEach(x => x[0].checked = S.interest === x[0].value);
   if (inInstallments.value !== S.installments) inInstallments.value = S.installments;
   const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan');
