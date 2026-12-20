@@ -126,8 +126,8 @@ function franja(t){
 }
 
 /* ---------- catálogos ---------- */
-const TYPES = {ingreso:'Ingreso', gasto:'Gasto o compra', ahorro:'Ahorro', deuda:'Pago de deuda', transf:'Transferencia entre mis propias cuentas', prestamo:'Préstamo que hice'};
-const TYPE_ORDER = ['ingreso','gasto','ahorro','deuda','transf','prestamo'];
+const TYPES = {ingreso:'Ingreso', gasto:'Gasto o compra', ahorro:'Ahorro', deuda:'Pago de deuda', transf:'Transferencia entre mis propias cuentas', prestamo:'Préstamo que hice', inversion:'Inversión'};
+const TYPE_ORDER = ['ingreso','gasto','ahorro','deuda','transf','prestamo','inversion'];
 const EXPENSE_BASE = [
   ['Hogar','Administración, servicios, reparaciones'],
   ['Alimentación','Mercado, comidas fuera de casa'],
@@ -138,12 +138,24 @@ const EXPENSE_BASE = [
   ['Viajes',''],['Regalos y donaciones',''],['Mascotas','']
 ];
 const INCOME = [
-  ['Salario','Se asocia al nombre de la empresa'],['Beneficio empresarial',''],['Inversión',''],
+  ['Salario','Se asocia al nombre de la empresa'],['Beneficio empresarial',''],
   ['Regalos','Se asocia a quién lo dio'],['Devolución de préstamo','Se asocia a quién pagó']
 ];
 const FOR_WHOM = ['YO','PAREJA','FAMILIA','AMIGOS'];
 const LOAN_DEBT = 'Préstamo de una persona';
 const MAX_SAVINGS_GOALS = 16;
+const MAX_INVESTMENT_PROJECTS = 50;
+const INVESTMENT_TYPES = ['Cuenta remunerada','CDT','Acción','ETF','Cripto','Ganado','Cultivo','Terreno'];
+const INVESTMENT_OPERATIONS = {
+  'Cuenta remunerada':['Aporte','Interés o rendimiento','Retiro de capital','Comisión','Impuesto','Actualización de valor'],
+  'CDT':['Aporte','Interés o rendimiento','Retiro de capital','Vencimiento','Comisión','Impuesto','Actualización de valor'],
+  'Acción':['Compra','Venta','Dividendo','Comisión','Impuesto'],
+  'ETF':['Compra','Venta','Dividendo','Comisión','Impuesto'],
+  'Cripto':['Compra','Venta','Rendimiento','Comisión','Impuesto'],
+  'Ganado':['Compra o adquisición','Costo asociado','Venta','Nacimiento','Mortalidad','Actualización de valor'],
+  'Cultivo':['Costo de producción','Cosecha','Pérdida','Venta','Actualización de valor'],
+  'Terreno':['Compra o adquisición','Servicios','Impuesto predial','Mantenimiento','Mejoras','Ingreso por arrendamiento','Venta','Actualización de valor']
+};
 
 const freshDB = () => ({
   accounts: [
@@ -158,10 +170,12 @@ const freshDB = () => ({
   expenseExtra: [],
   savingsGoals: ['Carro','Casa','Fondo de emergencia','Viajes','Educación','Jubilación','Emprendimiento','Salud','Otra meta'],
   currencies: ['COP','USD'],
-  otherDebts: ['Cuota del apartamento']
+  otherDebts: ['Cuota del apartamento'],
+  investmentProjects: []
 });
 const DB = freshDB();
 let accSeq = 2;
+let invProjectSeq = 0;
 const MAX_ACCOUNTS_PER_KIND = 20;
 const records = [];
 const accOf = id => DB.accounts.find(a => a.id === id);
@@ -187,6 +201,7 @@ const KINDS = {
   expcat: {max:60, reserved:['otro'], existing:() => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra].map(n => ({value:n, label:n})), create:l => { DB.expenseExtra.push(l); return {value:l, label:l}; }},
   savingGoal: {max:60, maxItems:MAX_SAVINGS_GOALS, existing:() => DB.savingsGoals.map(n => ({value:n, label:n})), create:l => { DB.savingsGoals.push(l); return {value:l, label:l}; }},
   currency:{max:10, existing:() => DB.currencies.map(n => ({value:n, label:n})), create:l => { DB.currencies.push(l); return {value:l, label:l}; }},
+  investmentProject:{max:80, maxItems:MAX_INVESTMENT_PROJECTS, existing:() => DB.investmentProjects.map(p => ({value:p.id, label:p.name})), create:l => { const p={id:'inv-' + (++invProjectSeq), name:l, type:S.investmentType}; DB.investmentProjects.push(p); return {value:p.id, label:p.name}; }},
   debt:   {max:80, existing:() => [
             ...DB.accounts.filter(a => a.kind === 'card').map(a => ({value:'card:' + a.id, label:a.name})),
             {value:'loan', label:LOAN_DEBT},
@@ -232,7 +247,9 @@ function addWidget(onAdded){
     const r = tryAdd(kind, input.value);
     if (r.status === 'empty') return say('Escribe un nombre.');
     if (r.status === 'reserved') return say('«Otro» no puede ser el nombre de una categoría. Escribe un nombre específico.');
-    if (r.status === 'limit') return say('Máximo de ' + r.max + ' metas de ahorro. Quita una que no esté en uso para agregar otra.');
+    if (r.status === 'limit') return say(kind === 'investmentProject'
+      ? 'Máximo de 50 proyectos en total.'
+      : 'Máximo de ' + r.max + ' elementos. Quita uno que no esté en uso para agregar otro.');
     if (r.status === 'exists') return done(r.item, 'Ya existía «' + r.item.label + '»; se seleccionó la existente.');
     if (r.status === 'similar'){
       msg.textContent = '';
@@ -257,7 +274,7 @@ function addWidget(onAdded){
 }
 
 /* ---------- estado del formulario ---------- */
-const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', note:''});
+const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', note:'', investmentType:'', project:'', operation:'', quantity:'', animal:'', productionUnit:'', costDetail:'', area:'', areaUnit:'', estimatedValue:'', estimatedCurrency:'COP', estimatedRate:'', lossValue:'', lossCurrency:'COP', lossRate:''});
 let S = blank(), editingId = null, attempted = false;
 
 const accGroup = a => a.kind === 'savings' ? 'Cuentas de ahorro' : a.kind === 'card' ? 'Tarjetas de crédito' : 'Efectivo y billeteras';
@@ -270,9 +287,42 @@ const NONCARD = ['cash','nequi','daviplata','savings'];
 const ALLKINDS = ['cash','nequi','daviplata','savings','card'];
 
 /* definiciones de las preguntas con lista (4, 4-Salario, 5, 6, 7, 9) */
+function investmentCashEffect(s){
+  if (s.type !== 'inversion') return '';
+  const entradas = ['Interés o rendimiento','Dividendo','Rendimiento','Venta','Retiro de capital','Vencimiento','Ingreso por arrendamiento'];
+  const sinCaja = ['Nacimiento','Mortalidad','Cosecha','Pérdida','Actualización de valor'];
+  if (entradas.includes(s.operation)) return 'Entrada';
+  if (sinCaja.includes(s.operation)) return 'Sin movimiento de caja';
+  return s.operation ? 'Salida' : '';
+}
+function investmentMoneyOperation(s){
+  return s.type === 'inversion' && investmentCashEffect(s) !== '' && investmentCashEffect(s) !== 'Sin movimiento de caja';
+}
+
 const P = {
+  investmentType: {
+    vis: s => s.type === 'inversion',
+    label: () => 'Tipo de inversión',
+    options: () => INVESTMENT_TYPES.map(t => ({value:t, label:t})),
+    newKind: () => null, newLabel: () => '', newInput: () => '', hint: () => ''
+  },
+  project: {
+    vis: s => s.type === 'inversion' && !!S.investmentType,
+    label: () => 'Proyecto',
+    options: s => DB.investmentProjects.filter(p => p.type === s.investmentType).map(p => ({value:p.id, label:p.name})),
+    newKind: s => DB.investmentProjects.length < MAX_INVESTMENT_PROJECTS ? 'investmentProject' : null,
+    newLabel: () => 'Crear proyecto nuevo…',
+    newInput: () => 'Nombre del proyecto',
+    hint: () => ''
+  },
+  operation: {
+    vis: s => s.type === 'inversion' && !!S.investmentType,
+    label: () => 'Operación',
+    options: s => (INVESTMENT_OPERATIONS[s.investmentType] || []).map(o => ({value:o, label:o})),
+    newKind: () => null, newLabel: () => '', newInput: () => '', hint: () => ''
+  },
   cat: {
-    vis: s => s.type !== 'prestamo',
+    vis: s => s.type !== 'prestamo' && s.type !== 'inversion',
     label: s => !s.type ? 'Categoría o destino (elige primero el tipo)' : ({gasto:'Categoría del gasto', ingreso:'Categoría del ingreso', deuda:'¿A qué deuda le estás pagando?', transf:'¿Hacia qué cuenta o entidad va el dinero?', ahorro:'¿A qué entidad estás enviando el dinero para ahorrar?'})[s.type],
     options: s => {
       if (!s.type) return [];
@@ -306,8 +356,8 @@ const P = {
     newKind: () => 'company', newLabel: () => '+ Agregar empresa nueva…', newInput: () => 'Nombre de la empresa', hint: () => ''
   },
   account: {
-    vis: () => true,
-    label: s => !s.type ? '¿Con qué cuenta o medio se relaciona?' : s.type === 'gasto' ? '¿Con qué pagaste?' : s.type === 'ingreso' ? '¿Dónde entró el dinero?' : '¿De qué cuenta sale el dinero?',
+    label: s => s.type === 'inversion' ? 'Cuenta o medio de pago' : !s.type ? '¿Con qué cuenta o medio se relaciona?' : s.type === 'gasto' ? '¿Con qué pagaste?' : s.type === 'ingreso' ? '¿Dónde entró el dinero?' : '¿De qué cuenta sale el dinero?',
+    vis: s => s.type === 'inversion' ? investmentMoneyOperation(s) : true,
     options: s => s.type === 'gasto' ? accOpts(ALLKINDS, true) : accOpts(NONCARD, false),
     newKind: () => null, hint: s => s.account === 'loan' ? 'Este gasto no sale de ninguna de tus cuentas.' : ''
   },
@@ -331,17 +381,47 @@ const P = {
     newKind: s => s.type === 'gasto' ? null : 'person', newLabel: () => '+ Agregar persona nueva…', newInput: () => 'Nombre de la persona', hint: () => ''
   },
   currency: {
-    vis: () => true,
+    vis: s => s.type === 'inversion' ? investmentMoneyOperation(s) : true,
     label: () => 'Moneda',
     options: () => DB.currencies.map(n => ({value:n, label:n})),
     newKind: () => 'currency', newLabel: () => 'Otra…', newInput: () => 'Escribe la moneda (por ejemplo, EUR)', hint: () => '', noPlaceholder: true
   }
 };
-const PORDER = ['cat','goal','empresa','account','lender','person','currency'];
+const PORDER = ['investmentType','project','operation','cat','goal','empresa','account','lender','person','currency'];
 const resetVal = k => k === 'currency' ? 'COP' : '';
 
 function sanitize(){
   if (S.type !== 'transf') S.goalSource = '';
+  if (S.type !== 'inversion'){
+    S.investmentType = '';
+    S.project = '';
+    S.operation = '';
+  }
+  if (S.investmentType && !INVESTMENT_TYPES.includes(S.investmentType)){
+    S.investmentType = '';
+    S.project = '';
+    S.operation = '';
+  }
+  if (S.project){
+    const p = DB.investmentProjects.find(x => x.id === S.project);
+    if (!p || p.type !== S.investmentType) S.project = '';
+  }
+  if (S.operation && !(INVESTMENT_OPERATIONS[S.investmentType] || []).includes(S.operation)) S.operation = '';
+  const cash = investmentCashEffect(S);
+  if (cash === 'Sin movimiento de caja' || cash === ''){
+    S.amount = '';
+    S.account = '';
+  }
+  if (S.operation !== 'Actualización de valor'){
+    S.estimatedValue = '';
+    S.estimatedCurrency = 'COP';
+    S.estimatedRate = '';
+  }
+  if (S.operation !== 'Pérdida'){
+    S.lossValue = '';
+    S.lossCurrency = 'COP';
+    S.lossRate = '';
+  }
   const cardPayment = S.type === 'gasto' && !!accOf(S.account) && accOf(S.account).kind === 'card';
   const loanExpense = S.type === 'gasto' && S.account === 'loan';
   if (!cardPayment) S.interest = '';
@@ -381,19 +461,46 @@ function catLabel(s){
   return s.cat;
 }
 function buildRow(s, id, registrado){
-  const cop = copOf(s);
+  const invNoMoney = s.type === 'inversion' && !investmentMoneyOperation(s);
+  const cop = invNoMoney ? null : copOf(s);
+  const estimatedCop = reAmount.test(s.estimatedValue) ? (s.estimatedCurrency === 'COP'
+    ? toScaled(s.estimatedValue, 2)
+    : (reRate.test(s.estimatedRate) ? (toScaled(s.estimatedValue, 2) * toScaled(s.estimatedRate, 4) + 5000n) / 10000n : null)) : null;
+  const lossCop = s.operation === 'Pérdida' && reAmount.test(s.lossValue)
+    ? (s.lossCurrency === 'COP' ? toScaled(s.lossValue, 2) : (reRate.test(s.lossRate) ? (toScaled(s.lossValue, 2) * toScaled(s.lossRate, 4) + 5000n) / 10000n : null))
+    : null;
+  const project = s.type === 'inversion' ? DB.investmentProjects.find(p => p.id === s.project) : null;
+  const quantityUnit = s.type !== 'inversion' ? '' : s.investmentType === 'Ganado' ? 'cabezas' : s.investmentType === 'Cultivo' ? s.productionUnit : s.investmentType === 'Cripto' ? 'unidades' : s.investmentType === 'Acción' ? 'acciones' : s.investmentType === 'ETF' ? 'participaciones' : '';
   return {
     id, fecha:s.date, hora:s.time, franja:franja(s.time), tipo:TYPES[s.type],
     categoria:catLabel(s), meta:s.type === 'ahorro' || s.type === 'gasto' || (s.type === 'transf' && s.goalSource === 'si') ? s.goal : '', empresa:s.empresa || '', cuenta:accName(s.account),
     quien:s.lender || '', persona:s.person || '', clasificacion:accountClassification(s.account),
-    monto:fromScaled(toScaled(s.amount, 2), 2, false), moneda:s.currency,
-    tasa:s.currency === 'COP' ? '1' : fromScaled(toScaled(s.rate, 4), 4, true),
-    montoCop:fromScaled(cop, 2, false),
+    monto:invNoMoney || !s.amount ? '' : fromScaled(toScaled(s.amount, 2), 2, false), moneda:invNoMoney ? '' : s.currency,
+    tasa:invNoMoney || !s.amount ? '' : (s.currency === 'COP' ? '1' : fromScaled(toScaled(s.rate, 4), 4, true)),
+    montoCop:cop == null ? '' : fromScaled(cop, 2, false),
     deseo:s.type === 'gasto' ? (s.need === 'no' ? 'Necesidad' : 'Deseo') : '',
     fijo:s.type === 'gasto' ? (s.fixvar === 'fijo' ? 'Fijo' : 'Variable') : '',
     intereses:s.interest ? (s.interest === 'si' ? 'Sí' : 'No') : '',
     cuotas:s.installments || '',
     primeraCuota:s.firstInstallmentDate || '',
+    tipoInversion:s.type === 'inversion' ? s.investmentType : '',
+    proyecto:s.type === 'inversion' ? (project ? project.name : '') : '',
+    operacion:s.type === 'inversion' ? s.operation : '',
+    efectoCaja:s.type === 'inversion' ? investmentCashEffect(s) : '',
+    cantidad:s.type === 'inversion' ? s.quantity : '',
+    unidadCantidad:quantityUnit,
+    tipoAnimal:s.type === 'inversion' ? s.animal : '',
+    detalleCosto:s.type === 'inversion' ? s.costDetail : '',
+    area:s.type === 'inversion' ? s.area : '',
+    unidadArea:s.type === 'inversion' ? s.areaUnit : '',
+    valorEstimado:s.type === 'inversion' && s.operation === 'Actualización de valor' ? s.estimatedValue : '',
+    monedaValorEstimado:s.type === 'inversion' && s.operation === 'Actualización de valor' ? s.estimatedCurrency : '',
+    tasaValorEstimado:s.type === 'inversion' && s.operation === 'Actualización de valor' && s.estimatedCurrency !== 'COP' ? s.estimatedRate : '',
+    valorEstimadoCop:s.type === 'inversion' && s.operation === 'Actualización de valor' && estimatedCop != null ? fromScaled(estimatedCop, 2, false) : '',
+    valorPerdida:s.type === 'inversion' && s.operation === 'Pérdida' ? s.lossValue : '',
+    monedaValorPerdida:s.type === 'inversion' && s.operation === 'Pérdida' ? s.lossCurrency : '',
+    tasaValorPerdida:s.type === 'inversion' && s.operation === 'Pérdida' && s.lossCurrency !== 'COP' ? s.lossRate : '',
+    valorPerdidaCop:s.type === 'inversion' && s.operation === 'Pérdida' && lossCop != null ? fromScaled(lossCop, 2, false) : '',
     nota:s.note.trim(), registrado
   };
 }
@@ -401,9 +508,15 @@ const COLS = [
   ['id','ID'],['fecha','Fecha'],['hora','Hora'],['franja','Franja del día'],['tipo','Tipo de movimiento'],
   ['categoria','Categoría'],['empresa','Empresa'],['cuenta','Cuenta o medio de pago'],['quien','Quién me prestó'],
   ['persona','Persona relacionada / Para quién'],['monto','Monto'],['moneda','Moneda'],['tasa','Tasa de cambio'],
-  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)'],['intereses','¿Aplica intereses?'],['cuotas','Número de cuotas'],['primeraCuota','Fecha de la primera cuota acordada']
+  ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)'],['intereses','¿Aplica intereses?'],['cuotas','Número de cuotas'],['primeraCuota','Fecha de la primera cuota acordada'],
+  ['tipoInversion','Tipo de inversión'],['proyecto','Proyecto'],['operacion','Operación'],['efectoCaja','Efecto en caja'],['cantidad','Cantidad'],['unidadCantidad','Unidad de cantidad'],['tipoAnimal','Tipo de animal'],['detalleCosto','Detalle del costo'],['area','Área'],['unidadArea','Unidad de área'],['valorEstimado','Valor estimado actualizado'],['monedaValorEstimado','Moneda del valor estimado'],['tasaValorEstimado','Tasa de cambio del valor estimado'],['valorEstimadoCop','Valor estimado en COP'],['valorPerdida','Valor monetario de la pérdida'],['monedaValorPerdida','Moneda del valor de la pérdida'],['tasaValorPerdida','Tasa de cambio del valor de la pérdida'],['valorPerdidaCop','Valor de la pérdida en COP']
 ];
-const SHEET_LAST_COL = String.fromCharCode(64 + COLS.length);
+function columnLetter(number){
+  let n = number, out = '';
+  while (n > 0){ n--; out = String.fromCharCode(65 + (n % 26)) + out; n = Math.floor(n / 26); }
+  return out;
+}
+const SHEET_LAST_COL = columnLetter(COLS.length);
 function summaryPairs(r){
   const out = [];
   for (const [k, label] of COLS){
@@ -480,6 +593,9 @@ const selType = h('select', {id:'f-type', class:'input', 'aria-describedby':'e-t
   TYPE_ORDER.map(k => h('option', {value:k, text:TYPES[k]})));
 selType.addEventListener('change', () => {
   if (S.type !== selType.value){ S.goal = ''; S.goalSource = ''; }
+  if (S.type !== selType.value && selType.value !== 'inversion'){
+    S.investmentType = ''; S.project = ''; S.operation = '';
+  }
   S.type = selType.value;
   update();
 });
@@ -511,6 +627,15 @@ function buildPicker(key){
   let lastSig = '';
   sel.addEventListener('change', () => {
     S[key] = sel.value; note.textContent = '';
+    if (key === 'investmentType'){
+      S.project = '';
+      S.operation = '';
+    }
+    if (key === 'investmentType' || key === 'operation') S.quantity = '';
+    if (key === 'operation'){
+      S.animal = ''; S.productionUnit = ''; S.costDetail = ''; S.area = ''; S.areaUnit = '';
+      S.estimatedValue = ''; S.estimatedCurrency = 'COP'; S.estimatedRate = '';
+    }
     if (S[key] !== '__new__') widget.reset();
     update();
     if (S[key] === '__new__') widget.input.focus();
@@ -537,7 +662,7 @@ function buildPicker(key){
   return wrap;
 }
 const rGoalSource = buildRadios('goalSource', '¿Este dinero sale de una meta de ahorro? (opcional)', [['si','Sí'],['no','No']], 'goalSource');
-form.append(buildPicker('cat'), rGoalSource.fs, buildPicker('goal'), buildPicker('empresa'), buildPicker('account'), buildPicker('lender'), buildPicker('person'));
+form.append(buildPicker('investmentType'), buildPicker('project'), buildPicker('operation'), buildPicker('cat'), rGoalSource.fs, buildPicker('goal'), buildPicker('empresa'), buildPicker('account'), buildPicker('lender'), buildPicker('person'));
 
 /* Q8 monto, Q9 moneda, Q10 tasa */
 const inAmount = h('input', {id:'f-amount', type:'number', min:'0', max:MAX_AMOUNT, step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-amount'});
@@ -549,6 +674,64 @@ const copOut = h('p', {class:'help', role:'status', 'aria-live':'polite'});
 const fRate = mkField('rate', h('label', {for:'f-rate', text:'¿Cuánto es la tasa de cambio?'}), [inRate], h('div', {}, inRate, h('p', {class:'help', text:'Pesos colombianos (COP) por 1 unidad de la moneda. Hasta 4 decimales; máximo 9.999,9999.'})));
 form.append(h('div', {class:'row'}, fAmount, buildPicker('currency'), fRate));
 form.append(copOut);
+
+const inQuantity = h('input', {id:'f-quantity', type:'number', min:'0', step:'0.0001', class:'input', inputmode:'decimal', 'aria-describedby':'e-quantity'});
+inQuantity.addEventListener('input', () => { S.quantity = inQuantity.value; update(); });
+const fQuantity = mkField('quantity', h('label', {for:'f-quantity', text:'Cantidad'}), [inQuantity], h('div', {}, inQuantity));
+
+const inAnimal = h('input', {id:'f-animal', type:'text', class:'input', maxlength:'80', 'aria-describedby':'e-animal'});
+inAnimal.addEventListener('input', () => { S.animal = inAnimal.value; update(); });
+const fAnimal = mkField('animal', h('label', {for:'f-animal', text:'Tipo de animal'}), [inAnimal], h('div', {}, inAnimal));
+
+const inProductionUnit = h('input', {id:'f-productionUnit', type:'text', class:'input', maxlength:'40', 'aria-describedby':'e-productionUnit'});
+inProductionUnit.addEventListener('input', () => { S.productionUnit = inProductionUnit.value; update(); });
+const fProductionUnit = mkField('productionUnit', h('label', {for:'f-productionUnit', text:'Unidad de producción'}), [inProductionUnit], h('div', {}, inProductionUnit, h('p', {class:'help', text:'Ejemplos: kilogramos, toneladas, sacos o litros.'})));
+
+const inCostDetail = h('input', {id:'f-costDetail', type:'text', class:'input', maxlength:'200', 'aria-describedby':'e-costDetail'});
+inCostDetail.addEventListener('input', () => { S.costDetail = inCostDetail.value; update(); });
+const fCostDetail = mkField('costDetail', h('label', {for:'f-costDetail', text:'Detalle del costo'}), [inCostDetail], h('div', {}, inCostDetail));
+
+const inArea = h('input', {id:'f-area', type:'number', min:'0', step:'0.0001', class:'input', inputmode:'decimal', 'aria-describedby':'e-area'});
+inArea.addEventListener('input', () => { S.area = inArea.value; update(); });
+const fArea = mkField('area', h('label', {for:'f-area', text:'Área'}), [inArea], h('div', {}, inArea));
+
+const selAreaUnit = h('select', {id:'f-areaUnit', class:'input', 'aria-describedby':'e-areaUnit'},
+  h('option', {value:'', text:'Selecciona…'}),
+  h('option', {value:'hectáreas', text:'Hectáreas'}),
+  h('option', {value:'m²', text:'m²'}));
+selAreaUnit.addEventListener('change', () => { S.areaUnit = selAreaUnit.value; update(); });
+const fAreaUnit = mkField('areaUnit', h('label', {for:'f-areaUnit', text:'Unidad de área'}), [selAreaUnit], h('div', {}, selAreaUnit));
+
+const inEstimatedValue = h('input', {id:'f-estimatedValue', type:'number', min:'0', step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-estimatedValue'});
+inEstimatedValue.addEventListener('input', () => { S.estimatedValue = inEstimatedValue.value; update(); });
+const fEstimatedValue = mkField('estimatedValue', h('label', {for:'f-estimatedValue', text:'Valor estimado actualizado'}), [inEstimatedValue], h('div', {}, inEstimatedValue));
+
+const selEstimatedCurrency = h('select', {id:'f-estimatedCurrency', class:'input', 'aria-describedby':'e-estimatedCurrency'},
+  h('option', {value:'', text:'Selecciona…'}),
+  DB.currencies.map(c => h('option', {value:c, text:c})));
+selEstimatedCurrency.value = 'COP';
+selEstimatedCurrency.addEventListener('change', () => { S.estimatedCurrency = selEstimatedCurrency.value; update(); });
+const fEstimatedCurrency = mkField('estimatedCurrency', h('label', {for:'f-estimatedCurrency', text:'Moneda del valor estimado'}), [selEstimatedCurrency], h('div', {}, selEstimatedCurrency));
+
+const inEstimatedRate = h('input', {id:'f-estimatedRate', type:'number', min:'0', step:'0.0001', class:'input', inputmode:'decimal', 'aria-describedby':'e-estimatedRate'});
+inEstimatedRate.addEventListener('input', () => { S.estimatedRate = inEstimatedRate.value; update(); });
+const fEstimatedRate = mkField('estimatedRate', h('label', {for:'f-estimatedRate', text:'Tasa de cambio del valor estimado'}), [inEstimatedRate], h('div', {}, inEstimatedRate));
+const estimatedCopOut = h('p', {class:'help', role:'status', 'aria-live':'polite'});
+
+const inLossValue = h('input', {id:'f-lossValue', type:'number', min:'0', step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-lossValue'});
+inLossValue.addEventListener('input', () => { S.lossValue = inLossValue.value; update(); });
+const fLossValue = mkField('lossValue', h('label', {for:'f-lossValue'}, 'Valor monetario de la pérdida ', h('span', {class:'opt', text:'(opcional)'})), [inLossValue], h('div', {}, inLossValue));
+const selLossCurrency = h('select', {id:'f-lossCurrency', class:'input', 'aria-describedby':'e-lossCurrency'},
+  h('option', {value:'', text:'Selecciona…'}),
+  DB.currencies.map(c => h('option', {value:c, text:c})));
+selLossCurrency.value = 'COP';
+selLossCurrency.addEventListener('change', () => { S.lossCurrency = selLossCurrency.value; update(); });
+const fLossCurrency = mkField('lossCurrency', h('label', {for:'f-lossCurrency', text:'Moneda del valor de la pérdida'}), [selLossCurrency], h('div', {}, selLossCurrency));
+const inLossRate = h('input', {id:'f-lossRate', type:'number', min:'0', step:'0.0001', class:'input', inputmode:'decimal', 'aria-describedby':'e-lossRate'});
+inLossRate.addEventListener('input', () => { S.lossRate = inLossRate.value; update(); });
+const fLossRate = mkField('lossRate', h('label', {for:'f-lossRate', text:'Tasa de cambio del valor de la pérdida'}), [inLossRate], h('div', {}, inLossRate));
+
+form.append(h('div', {class:'row'}, fQuantity, fAnimal, fProductionUnit, fCostDetail), h('div', {class:'row'}, fArea, fAreaUnit), h('div', {class:'row'}, fEstimatedValue, fEstimatedCurrency, fEstimatedRate), estimatedCopOut, h('div', {class:'row'}, fLossValue, fLossCurrency, fLossRate));
 
 /* Q11 / Q12 radios */
 function buildRadios(key, legend, opts, name){
@@ -597,7 +780,7 @@ form.addEventListener('keydown', e => {
 });
 
 /* ---------- validación ---------- */
-const KEYORDER = ['date','time','type','cat','goal','empresa','account','lender','person','amount','currency','rate','need','fixvar','interest','installments','firstInstallmentDate','note'];
+const KEYORDER = ['date','time','type','investmentType','project','operation','cat','goal','empresa','account','lender','person','amount','currency','rate','quantity','animal','productionUnit','costDetail','area','areaUnit','estimatedValue','estimatedCurrency','estimatedRate','lossValue','lossCurrency','lossRate','need','fixvar','interest','installments','firstInstallmentDate','note'];
 function validate(){
   const e = {};
   const pending = 'Escribe el nombre nuevo y pulsa «Agregar», o elige otra opción.';
@@ -616,16 +799,61 @@ function validate(){
     if (S[k] === '__new__') e[k] = pending;
     else if (!S[k] && !(P[k].optional && P[k].optional(S))) e[k] = 'Esta respuesta es obligatoria.';
   }
+  if (S.type === 'inversion'){
+    const quantityNeeded = (
+      (['Acción','ETF','Cripto'].includes(S.investmentType) && ['Compra','Venta'].includes(S.operation)) ||
+      (S.investmentType === 'Ganado' && ['Compra o adquisición','Venta','Nacimiento','Mortalidad'].includes(S.operation)) ||
+      (S.investmentType === 'Cultivo' && ['Cosecha','Pérdida','Venta'].includes(S.operation))
+    );
+    if (quantityNeeded){
+      if (!S.quantity) e.quantity = 'Indica la cantidad.';
+      else if (!reAmount.test(S.quantity) || toScaled(S.quantity, 2) <= 0n) e.quantity = 'La cantidad debe ser mayor que cero.';
+    }
+    if (S.investmentType === 'Ganado' && ['Compra o adquisición','Venta','Nacimiento','Mortalidad'].includes(S.operation)){
+      if (!S.animal.trim()) e.animal = 'Indica el tipo de animal.';
+    }
+    if (S.investmentType === 'Cultivo' && ['Cosecha','Pérdida','Venta'].includes(S.operation)){
+      if (!S.productionUnit.trim()) e.productionUnit = 'Indica la unidad de producción.';
+    }
+    if ((S.investmentType === 'Ganado' && S.operation === 'Costo asociado') || (S.investmentType === 'Cultivo' && S.operation === 'Costo de producción')){
+      if (!S.costDetail.trim()) e.costDetail = 'Indica el detalle del costo.';
+    }
+    if (S.investmentType === 'Terreno' && ['Compra o adquisición','Actualización de valor'].includes(S.operation)){
+      if (!S.area) e.area = 'Indica el área.';
+      else if (!reAmount.test(S.area) || toScaled(S.area, 2) <= 0n) e.area = 'El área debe ser mayor que cero.';
+      if (!S.areaUnit) e.areaUnit = 'Selecciona la unidad de área.';
+    }
+    if (S.operation === 'Actualización de valor'){
+      if (!S.estimatedValue) e.estimatedValue = 'Indica el valor estimado actualizado.';
+      else if (!reAmount.test(S.estimatedValue) || toScaled(S.estimatedValue, 2) <= 0n) e.estimatedValue = 'El valor estimado debe ser mayor que cero.';
+      if (!S.estimatedCurrency) e.estimatedCurrency = 'Selecciona la moneda del valor estimado.';
+      if (S.estimatedCurrency !== 'COP'){
+        if (!S.estimatedRate) e.estimatedRate = 'Indica la tasa de cambio.';
+        else if (!reRate.test(S.estimatedRate) || toScaled(S.estimatedRate, 4) <= 0n) e.estimatedRate = 'La tasa debe ser mayor que cero.';
+      }
+    }
+    if (S.operation === 'Pérdida' && S.lossValue){
+      if (!reAmount.test(S.lossValue) || toScaled(S.lossValue, 2) <= 0n) e.lossValue = 'El valor monetario debe ser mayor que cero.';
+      if (!S.lossCurrency) e.lossCurrency = 'Selecciona la moneda del valor de la pérdida.';
+      if (S.lossCurrency !== 'COP'){
+        if (!S.lossRate) e.lossRate = 'Indica la tasa de cambio.';
+        else if (!reRate.test(S.lossRate) || toScaled(S.lossRate, 4) <= 0n) e.lossRate = 'La tasa debe ser mayor que cero.';
+      }
+    }
+  }
   if ((S.type === 'transf' || S.type === 'ahorro') && S.account && S.cat && S.account === S.cat){
     e.account = 'La cuenta de origen no puede ser la misma que la de destino.';
     e.cat = 'El destino no puede ser la misma cuenta de origen.';
   }
-  if (inAmount.validity.badInput) e.amount = 'Formato de monto inválido: escribe solo números, con hasta 2 decimales.';
-  else if (!S.amount) e.amount = 'Indica el monto.';
-  else if (!reAmount.test(S.amount)) e.amount = 'Formato de monto inválido: escribe solo números, con hasta 2 decimales.';
-  else if (toScaled(S.amount, 2) <= 0n) e.amount = 'El monto debe ser mayor que cero.';
-  else if (toScaled(S.amount, 2) > toScaled(MAX_AMOUNT, 2)) e.amount = 'El monto máximo permitido es 999.999.999,99.';
-  if (S.currency !== 'COP'){
+  const needsMoney = S.type !== 'inversion' || investmentMoneyOperation(S);
+  if (needsMoney){
+    if (inAmount.validity.badInput) e.amount = 'Formato de monto inválido: escribe solo números, con hasta 2 decimales.';
+    else if (!S.amount) e.amount = 'Indica el monto.';
+    else if (!reAmount.test(S.amount)) e.amount = 'Formato de monto inválido: escribe solo números, con hasta 2 decimales.';
+    else if (toScaled(S.amount, 2) <= 0n) e.amount = 'El monto debe ser mayor que cero.';
+    else if (toScaled(S.amount, 2) > toScaled(MAX_AMOUNT, 2)) e.amount = 'El monto máximo permitido es 999.999.999,99.';
+  }
+  if (needsMoney && S.currency !== 'COP'){
     if (inRate.validity.badInput) e.rate = 'Formato de tasa inválido: escribe solo números, con hasta 4 decimales.';
     else if (!S.rate) e.rate = 'Indica la tasa de cambio.';
     else if (!reRate.test(S.rate)) e.rate = 'Formato de tasa inválido: escribe solo números, con hasta 4 decimales.';
@@ -672,14 +900,62 @@ function update(){
   if (selType.value !== S.type) selType.value = S.type;
   for (const k of Object.keys(pk)) pk[k].refresh();
   const t = !!S.type;
-  fAmount.hidden = false; blocks.currency.wrap.hidden = false;
+  const inv = S.type === 'inversion';
+  const money = !inv || investmentMoneyOperation(S);
+  fAmount.hidden = !money;
+  blocks.currency.wrap.hidden = !money;
+  if (inv && S.operation === 'Pérdida') fAmount.hidden = true;
   if (inAmount.value !== S.amount) inAmount.value = S.amount;
-  const showRate = S.currency !== 'COP';
+  const showRate = money && S.currency !== 'COP';
   fRate.hidden = !showRate;
   if (inRate.value !== S.rate) inRate.value = S.rate;
   const cop = copOf(S);
-  copOut.hidden = false;
-  copOut.textContent = S.currency === 'COP' ? (cop != null ? 'Monto en COP: ' + fmtNum(fromScaled(cop, 2, false)) + ' (tasa 1)' : '') : (cop != null ? 'Monto en COP = monto × tasa = ' + fmtNum(fromScaled(cop, 2, false)) + ' COP' : 'Escribe el monto y la tasa para calcular el monto en COP.');
+  copOut.hidden = !money;
+  copOut.textContent = !money ? '' : S.currency === 'COP' ? (cop != null ? 'Monto en COP: ' + fmtNum(fromScaled(cop, 2, false)) + ' (tasa 1)' : '') : (cop != null ? 'Monto en COP = monto × tasa = ' + fmtNum(fromScaled(cop, 2, false)) + ' COP' : 'Escribe el monto y la tasa para calcular el monto en COP.');
+  const quantityNeeded = inv && (
+    (['Acción','ETF','Cripto'].includes(S.investmentType) && ['Compra','Venta'].includes(S.operation)) ||
+    (S.investmentType === 'Ganado' && ['Compra o adquisición','Venta','Nacimiento','Mortalidad'].includes(S.operation)) ||
+    (S.investmentType === 'Cultivo' && ['Cosecha','Pérdida','Venta'].includes(S.operation))
+  );
+  fQuantity.hidden = !quantityNeeded;
+  fAnimal.hidden = !(inv && S.investmentType === 'Ganado' && ['Compra o adquisición','Venta','Nacimiento','Mortalidad'].includes(S.operation));
+  fProductionUnit.hidden = !(inv && S.investmentType === 'Cultivo' && ['Cosecha','Pérdida','Venta'].includes(S.operation));
+  fCostDetail.hidden = !(inv && ((S.investmentType === 'Ganado' && S.operation === 'Costo asociado') || (S.investmentType === 'Cultivo' && S.operation === 'Costo de producción')));
+  const areaNeeded = inv && S.investmentType === 'Terreno' && ['Compra o adquisición','Actualización de valor'].includes(S.operation);
+  fArea.hidden = !areaNeeded;
+  fAreaUnit.hidden = !areaNeeded;
+  const valuation = inv && S.operation === 'Actualización de valor';
+  fEstimatedValue.hidden = !valuation;
+  fEstimatedCurrency.hidden = !valuation;
+  fEstimatedRate.hidden = !(valuation && S.estimatedCurrency !== 'COP');
+  if (inQuantity.value !== S.quantity) inQuantity.value = S.quantity;
+  if (inAnimal.value !== S.animal) inAnimal.value = S.animal;
+  if (inProductionUnit.value !== S.productionUnit) inProductionUnit.value = S.productionUnit;
+  if (inCostDetail.value !== S.costDetail) inCostDetail.value = S.costDetail;
+  if (inArea.value !== S.area) inArea.value = S.area;
+  if (selAreaUnit.value !== S.areaUnit) selAreaUnit.value = S.areaUnit;
+  if (inEstimatedValue.value !== S.estimatedValue) inEstimatedValue.value = S.estimatedValue;
+  const estimatedOptions = [...new Set(DB.currencies)];
+  selEstimatedCurrency.replaceChildren(h('option', {value:'', text:'Selecciona…'}), ...estimatedOptions.map(c => h('option', {value:c, text:c})));
+  if (selEstimatedCurrency.value !== S.estimatedCurrency) selEstimatedCurrency.value = S.estimatedCurrency;
+  if (inEstimatedRate.value !== S.estimatedRate) inEstimatedRate.value = S.estimatedRate;
+  if (valuation){
+    if (!reAmount.test(S.estimatedValue)) estimatedCopOut.textContent = 'Escribe el valor estimado y la tasa, si aplica.';
+    else if (S.estimatedCurrency === 'COP') estimatedCopOut.textContent = 'Valor estimado en COP: ' + fmtNum(fromScaled(toScaled(S.estimatedValue, 2), 2, false)) + ' (tasa 1)';
+    else if (reRate.test(S.estimatedRate)) {
+      const copValue = (toScaled(S.estimatedValue, 2) * toScaled(S.estimatedRate, 4) + 5000n) / 10000n;
+      estimatedCopOut.textContent = 'Valor estimado en COP = valor × tasa = ' + fmtNum(fromScaled(copValue, 2, false)) + ' COP';
+    } else estimatedCopOut.textContent = 'Escribe la tasa de cambio para calcular el valor en COP.';
+  } else estimatedCopOut.textContent = '';
+  const loss = inv && S.operation === 'Pérdida';
+  fLossValue.hidden = !loss;
+  fLossCurrency.hidden = !loss;
+  fLossRate.hidden = !(loss && S.lossCurrency !== 'COP');
+  if (inLossValue.value !== S.lossValue) inLossValue.value = S.lossValue;
+  const lossOptions = [...new Set(DB.currencies)];
+  selLossCurrency.replaceChildren(h('option', {value:'', text:'Selecciona…'}), ...lossOptions.map(c => h('option', {value:c, text:c})));
+  if (selLossCurrency.value !== S.lossCurrency) selLossCurrency.value = S.lossCurrency;
+  if (inLossRate.value !== S.lossRate) inLossRate.value = S.lossRate;
   const g = S.type === 'gasto';
   rGoalSource.fs.hidden = S.type !== 'transf';
   rGoalSource.inputs.forEach(x => x[0].checked = S.goalSource === x[0].value);
@@ -805,9 +1081,12 @@ function renderMovs(){
   const tb = h('tbody');
   for (const r of sortedDesc()){
     const row = r.row;
+    const destination = row.tipo === 'Inversión'
+      ? [row.tipoInversion, row.proyecto, row.operacion].filter(Boolean).join(' · ')
+      : row.categoria + (row.empresa ? ' · ' + row.empresa : '');
     tb.append(h('tr', {},
       h('td', {text:row.fecha}), h('td', {text:row.hora}), h('td', {text:row.tipo}),
-      h('td', {text:row.categoria + (row.empresa ? ' · ' + row.empresa : '')}),
+      h('td', {text:destination}),
       h('td', {text:row.cuenta}), h('td', {text:row.persona || row.quien}),
       h('td', {class:'num', text:fmtNum(row.monto) + ' ' + row.moneda}),
       h('td', {class:'num', text:fmtNum(row.montoCop)}),
@@ -823,7 +1102,8 @@ function renderMovs(){
 let toDelete = null;
 function askDelete(r){
   toDelete = r;
-  $('#delText').textContent = r.row.tipo + ' del ' + r.row.fecha + ' por ' + fmtNum(r.row.monto) + ' ' + r.row.moneda + ' (' + r.id + '). Esta acción no se puede deshacer.';
+  const amountText = r.row.monto ? ' por ' + fmtNum(r.row.monto) + ' ' + r.row.moneda : '';
+  $('#delText').textContent = r.row.tipo + ' del ' + r.row.fecha + amountText + ' (' + r.id + '). Esta acción no se puede deshacer.';
   $('#dlgDelete').showModal();
 }
 $('#delOk').addEventListener('click', () => {
@@ -915,7 +1195,8 @@ const LISTS = [
   ['Categorías de gasto', 'expcat', () => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra], 'Las nuevas se crean con «Otro» y no cambian movimientos anteriores.'],
   ['Metas de ahorro', 'savingGoal', () => DB.savingsGoals, 'Se ofrecen al registrar un ahorro, un gasto o una transferencia desde una meta. Puedes tener hasta 16 metas; las que ya estén en uso no se pueden quitar.'],
   ['Monedas', 'currency', () => DB.currencies, 'Se guardan en mayúsculas.'],
-  ['Otras deudas', 'debt', () => DB.otherDebts, 'La cuota del apartamento inicia aquí como otra deuda; regístrala como Pago de deuda, no como gasto de Hogar. Las tarjetas de crédito y «Préstamo de una persona» ya están incluidas automáticamente.']
+  ['Otras deudas', 'debt', () => DB.otherDebts, 'La cuota del apartamento inicia aquí como otra deuda; regístrala como Pago de deuda, no como gasto de Hogar. Las tarjetas de crédito y «Préstamo de una persona» ya están incluidas automáticamente.'],
+  ['Proyectos de inversión', 'investmentProject', () => DB.investmentProjects.map(p => p.name), 'Máximo 50 proyectos en total. Se clasifican por el tipo de inversión elegido al crear cada proyecto y no se pueden quitar mientras estén usados.']
 ];
 const chipEls = [];
 function itemUsed(kind, name){
@@ -925,6 +1206,10 @@ function itemUsed(kind, name){
   if (kind === 'savingGoal') return records.some(r => r.form.goal === name) || S.goal === name;
   if (kind === 'currency') return records.some(r => r.form.currency === name) || S.currency === name;
   if (kind === 'debt') return records.some(r => r.form.type === 'deuda' && r.form.cat === 'other:' + name) || S.cat === 'other:' + name;
+  if (kind === 'investmentProject'){
+    const p = DB.investmentProjects.find(x => x.name === name);
+    return !!p && (records.some(r => r.form.project === p.id) || S.project === p.id);
+  }
   return true;
 }
 function canShowRemove(kind, name){
@@ -932,10 +1217,16 @@ function canShowRemove(kind, name){
   if (kind === 'savingGoal') return DB.savingsGoals.includes(name);
   if (kind === 'currency') return !['COP','USD'].includes(name);
   if (kind === 'debt') return DB.otherDebts.includes(name);
+  if (kind === 'investmentProject') return DB.investmentProjects.some(p => p.name === name);
   return true;
 }
 function canRemoveItem(kind, name){ return canShowRemove(kind, name) && !itemUsed(kind, name); }
 function removeItem(kind, name){
+  if (kind === 'investmentProject'){
+    const i = DB.investmentProjects.findIndex(p => p.name === name);
+    if (i < 0 || !canRemoveItem(kind, name)) return;
+    DB.investmentProjects.splice(i, 1); refreshChips(); update(); return;
+  }
   const list = kind === 'person' ? DB.persons : kind === 'company' ? DB.companies : kind === 'expcat' ? DB.expenseExtra : kind === 'savingGoal' ? DB.savingsGoals : kind === 'currency' ? DB.currencies : DB.otherDebts;
   const i = list.indexOf(name); if (i < 0 || !canRemoveItem(kind, name)) return;
   list.splice(i, 1); refreshChips(); update();
@@ -1099,7 +1390,7 @@ const TAB = 'Movimientos';
 const DRIVE = {token:'', exp:0, ready:false, loading:false};
 let tokenClient = null;
 const SHEET = {dests:[], activeId:'', seq:0};
-const NUMERIC_KEYS = ['monto', 'tasa', 'montoCop', 'cuotas'];
+const NUMERIC_KEYS = ['monto','tasa','montoCop','cuotas','cantidad','area','valorEstimado','tasaValorEstimado','valorEstimadoCop','valorPerdida','tasaValorPerdida','valorPerdidaCop'];
 const haveToken = () => !!DRIVE.token && Date.now() < DRIVE.exp - 60000;
 const driveMsg = t => { $('#sheetMsg').textContent = t; if (!$('#authBar').hidden) $('#authBarText').textContent = t; };
 function resetDrive(){ DRIVE.token = ''; DRIVE.exp = 0; DRIVE.ready = false; DRIVE.loading = false; }
@@ -1250,14 +1541,14 @@ async function send(d, payload){
     const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId;
     if (payload.action === 'ping'){ const j = await gapi(base + '?fields=properties.title'); return {ok:true, confirmed:true, tab:j.properties.title}; }
     if (payload.action !== 'delete' && !d.headersReady){
-      const firstAddedColIndex = COLS.length - 3;
+      const firstAddedColIndex = 23;
       const firstAddedCol = String.fromCharCode(65 + firstAddedColIndex);
       const colRange = encodeURIComponent(TAB + '!' + firstAddedCol + ':' + SHEET_LAST_COL);
       const column = await gapi(base + '/values/' + colRange);
       const values = column.values || [];
-      for (let i = 0; i < 3; i++){
+      for (let i = 0; i < COLS.length - firstAddedColIndex; i++){
         const colIndex = firstAddedColIndex + i;
-        const colLetter = String.fromCharCode(65 + colIndex);
+        const colLetter = columnLetter(colIndex + 1);
         const expected = COLS[colIndex][1];
         const header = values.length && values[0][i] != null ? values[0][i] : '';
         const hasData = values.slice(1).some(row => row[i] != null && row[i] !== '');
