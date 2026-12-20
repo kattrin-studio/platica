@@ -201,7 +201,7 @@ const KINDS = {
   expcat: {max:60, reserved:['otro'], existing:() => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra].map(n => ({value:n, label:n})), create:l => { DB.expenseExtra.push(l); return {value:l, label:l}; }},
   savingGoal: {max:60, maxItems:MAX_SAVINGS_GOALS, existing:() => DB.savingsGoals.map(n => ({value:n, label:n})), create:l => { DB.savingsGoals.push(l); return {value:l, label:l}; }},
   currency:{max:10, existing:() => DB.currencies.map(n => ({value:n, label:n})), create:l => { DB.currencies.push(l); return {value:l, label:l}; }},
-  investmentProject:{max:80, maxItems:MAX_INVESTMENT_PROJECTS, existing:() => DB.investmentProjects.map(p => ({value:p.id, label:p.name})), create:l => { const p={id:'inv-' + (++invProjectSeq), name:l, type:S.investmentType}; DB.investmentProjects.push(p); return {value:p.id, label:p.name}; }},
+  investmentProject:{max:80, maxItems:MAX_INVESTMENT_PROJECTS, existing:() => DB.investmentProjects.filter(p => p.type === S.investmentType).map(p => ({value:p.id, label:p.name})), create:l => { const p={id:'inv-' + (++invProjectSeq), name:l, type:S.investmentType}; DB.investmentProjects.push(p); return {value:p.id, label:p.name}; }},
   debt:   {max:80, existing:() => [
             ...DB.accounts.filter(a => a.kind === 'card').map(a => ({value:'card:' + a.id, label:a.name})),
             {value:'loan', label:LOAN_DEBT},
@@ -221,6 +221,7 @@ function tryAdd(kind, raw){
   const ex = K.existing();
   const hit = ex.find(e => norm(e.label) === n);
   if (hit) return {status:'exists', item:hit};
+  if (kind === 'investmentProject' && DB.investmentProjects.length >= MAX_INVESTMENT_PROJECTS) return {status:'limit', max:MAX_INVESTMENT_PROJECTS};
   if (K.maxItems && ex.length >= K.maxItems) return {status:'limit', max:K.maxItems};
   let best = null, bd = 99;
   for (const e of ex){
@@ -402,7 +403,7 @@ function sanitize(){
     S.project = '';
     S.operation = '';
   }
-  if (S.project){
+  if (S.project && S.project !== '__new__'){
     const p = DB.investmentProjects.find(x => x.id === S.project);
     if (!p || p.type !== S.investmentType) S.project = '';
   }
@@ -635,6 +636,11 @@ function buildPicker(key){
     if (key === 'operation'){
       S.animal = ''; S.productionUnit = ''; S.costDetail = ''; S.area = ''; S.areaUnit = '';
       S.estimatedValue = ''; S.estimatedCurrency = 'COP'; S.estimatedRate = '';
+    }
+    if (key === 'project' && S.project === '__new__'){
+      widget.configure('investmentProject', 'Nombre del proyecto');
+      widget.reset();
+      widget.el.hidden = false;
     }
     if (S[key] !== '__new__') widget.reset();
     update();
