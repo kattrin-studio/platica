@@ -505,7 +505,7 @@ function buildRow(s, id, registrado){
   return {
     id, fecha:s.date, hora:s.time, franja:franja(s.time), tipo:TYPES[s.type],
     categoria:catLabel(s), meta:s.type === 'ahorro' || s.type === 'gasto' || (s.type === 'transf' && s.goalSource === 'si') ? s.goal : '', empresa:s.empresa || '', cuenta:accName(s.account),
-    quien:s.lender || '', persona:s.person || '', clasificacion:accountClassification(s.account),
+    quien:s.lender || '', persona:s.person || '', clasificacion:s.type === 'pedirPrestado' ? 'DEUDAS' : accountClassification(s.account),
     origenPrestamo:s.type === 'pedirPrestado' ? s.loanSource === 'creditCard' ? 'Tarjeta de crédito: ' + accName(s.loanCard) : 'Préstamo personal' : '',
     monto:invNoMoney || !s.amount ? '' : fromScaled(toScaled(s.amount, 2), 2, false), moneda:invNoMoney ? '' : s.currency,
     tasa:invNoMoney || !s.amount ? '' : (s.currency === 'COP' ? '1' : fromScaled(toScaled(s.rate, 4), 4, true)),
