@@ -126,8 +126,8 @@ function franja(t){
 }
 
 /* ---------- catálogos ---------- */
-const TYPES = {ingreso:'Ingreso', gasto:'Gasto o compra', ahorro:'Ahorro', deuda:'Pago de deuda', transf:'Transferencia entre mis propias cuentas', prestamo:'Préstamo que hice', inversion:'Inversión'};
-const TYPE_ORDER = ['ingreso','gasto','ahorro','deuda','transf','prestamo','inversion'];
+const TYPES = {ingreso:'Ingreso', gasto:'Gasto o compra', ahorro:'Ahorro', deuda:'Pago de deuda', transf:'Transferencia entre mis propias cuentas', prestamo:'Préstamo que hice', pedirPrestado:'Pedir prestado', inversion:'Inversión'};
+const TYPE_ORDER = ['ingreso','gasto','ahorro','deuda','transf','prestamo','pedirPrestado','inversion'];
 const EXPENSE_BASE = [
   ['Hogar','Administración, servicios, reparaciones'],
   ['Alimentación','Mercado, comidas fuera de casa'],
@@ -339,7 +339,7 @@ const P = {
     hint: () => ''
   },
   cat: {
-    vis: s => s.type !== 'prestamo' && s.type !== 'inversion',
+    vis: s => s.type !== 'prestamo' && s.type !== 'pedirPrestado' && s.type !== 'inversion',
     label: s => !s.type ? 'Categoría o destino (elige primero el tipo)' : ({gasto:'Categoría del gasto', ingreso:'Categoría del ingreso', deuda:'¿A qué deuda le estás pagando?', transf:'¿Hacia qué cuenta o entidad va el dinero?', ahorro:'¿A qué entidad estás enviando el dinero para ahorrar?'})[s.type],
     options: s => {
       if (!s.type) return [];
@@ -373,13 +373,13 @@ const P = {
     newKind: () => 'company', newLabel: () => '+ Agregar empresa nueva…', newInput: () => 'Nombre de la empresa', hint: () => ''
   },
   account: {
-    label: s => s.type === 'inversion' ? 'Cuenta o medio de pago' : !s.type ? '¿Con qué cuenta o medio se relaciona?' : s.type === 'gasto' ? '¿Con qué pagaste?' : s.type === 'ingreso' ? '¿Dónde entró el dinero?' : '¿De qué cuenta sale el dinero?',
+    label: s => s.type === 'inversion' ? 'Cuenta o medio de pago' : !s.type ? '¿Con qué cuenta o medio se relaciona?' : s.type === 'pedirPrestado' ? '¿A qué cuenta entró el dinero?' : s.type === 'gasto' ? '¿Con qué pagaste?' : s.type === 'ingreso' ? '¿Dónde entró el dinero?' : '¿De qué cuenta sale el dinero?',
     vis: s => s.type === 'inversion' ? investmentMoneyOperation(s) : true,
     options: s => s.type === 'gasto' ? accOpts(ALLKINDS, true) : accOpts(NONCARD, false),
     newKind: () => null, hint: s => s.account === 'loan' ? 'Este gasto no sale de ninguna de tus cuentas.' : ''
   },
   lender: {
-    vis: s => s.type === 'gasto' && s.account === 'loan',
+    vis: s => (s.type === 'gasto' && s.account === 'loan') || s.type === 'pedirPrestado',
     label: () => '¿Quién te prestó?',
     options: () => DB.persons.map(n => ({value:n, label:n})),
     newKind: () => 'person', newLabel: () => '+ Agregar persona nueva…', newInput: () => 'Nombre de la persona', hint: () => ''
@@ -425,7 +425,7 @@ function sanitize(){
   }
   if (S.operation && !(INVESTMENT_OPERATIONS[S.investmentType] || []).includes(S.operation)) S.operation = '';
   const cash = investmentCashEffect(S);
-  if (cash === 'Sin movimiento de caja' || cash === ''){
+  if (S.type === 'inversion' && (cash === 'Sin movimiento de caja' || cash === '')){
     S.amount = '';
     S.account = '';
   }
