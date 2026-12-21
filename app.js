@@ -454,8 +454,9 @@ function sanitize(){
   }
   const cardPayment = S.type === 'gasto' && !!accOf(S.account) && accOf(S.account).kind === 'card';
   const loanExpense = S.type === 'gasto' && S.account === 'loan';
-  if (!cardPayment) S.interest = '';
-  if (!cardPayment && !loanExpense) S.installments = '';
+  const borrowedLoan = S.type === 'pedirPrestado';
+  if (!cardPayment && !borrowedLoan) S.interest = '';
+  if (!cardPayment && !loanExpense && !borrowedLoan) S.installments = '';
   const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan');
   if (!personalLoan) S.firstInstallmentDate = '';
   for (const k of PORDER){
@@ -900,10 +901,11 @@ function validate(){
   }
   const cardPayment = S.type === 'gasto' && !!accOf(S.account) && accOf(S.account).kind === 'card';
   const loanExpense = S.type === 'gasto' && S.account === 'loan';
-  if (cardPayment && !S.interest) e.interest = 'Responde si aplica intereses.';
-  if (cardPayment || loanExpense){
+  const borrowedLoan = S.type === 'pedirPrestado';
+  if ((cardPayment || borrowedLoan) && !S.interest) e.interest = 'Responde si aplica intereses.';
+  if (cardPayment || loanExpense || borrowedLoan){
     if (inInstallments.validity.badInput) e.installments = 'Indica un número entero entre 1 y 36.';
-    else if (cardPayment && !S.installments) e.installments = 'Indica el número de cuotas.';
+    else if ((cardPayment || borrowedLoan) && !S.installments) e.installments = 'Indica el número de cuotas.';
     else if (S.installments) {
       const installments = Number(S.installments);
       if (!Number.isInteger(installments) || installments < 1 || installments > 36) e.installments = 'El número de cuotas debe estar entre 1 y 36.';
@@ -996,8 +998,9 @@ function update(){
   rFix.inputs.forEach(x => x[0].checked = S.fixvar === x[0].value);
   const cardPayment = g && !!accOf(S.account) && accOf(S.account).kind === 'card';
   const loanExpense = g && S.account === 'loan';
-  rInterest.fs.hidden = !cardPayment;
-  fInstallments.hidden = !cardPayment && !loanExpense;
+  const borrowedLoan = S.type === 'pedirPrestado';
+  rInterest.fs.hidden = !cardPayment && !borrowedLoan;
+  fInstallments.hidden = !cardPayment && !loanExpense && !borrowedLoan;
   installmentsLabel.replaceChildren('Número de cuotas');
   if (loanExpense) installmentsLabel.append(h('span', {class:'opt', text:' (opcional)'}));
   rInterest.inputs.forEach(x => x[0].checked = S.interest === x[0].value);
