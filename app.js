@@ -457,7 +457,7 @@ function sanitize(){
   const borrowedLoan = S.type === 'pedirPrestado';
   if (!cardPayment && !borrowedLoan) S.interest = '';
   if (!cardPayment && !loanExpense && !borrowedLoan) S.installments = '';
-  const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan');
+  const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan') || (S.type === 'pedirPrestado' && S.loanSource === 'personal');
   if (!personalLoan) S.firstInstallmentDate = '';
   for (const k of PORDER){
     const d = P[k];
@@ -795,7 +795,7 @@ const fInstallments = mkField('installments', installmentsLabel, [inInstallments
 
 const inFirstInstallmentDate = h('input', {id:'f-firstInstallmentDate', type:'date', class:'input', 'aria-describedby':'e-firstInstallmentDate'});
 inFirstInstallmentDate.addEventListener('input', () => { S.firstInstallmentDate = inFirstInstallmentDate.value; update(); });
-const fFirstInstallmentDate = mkField('firstInstallmentDate', h('label', {for:'f-firstInstallmentDate', text:'Fecha de la primera cuota acordada'}, h('span', {class:'opt', text:' (opcional)'})), [inFirstInstallmentDate], h('div', {}, inFirstInstallmentDate, h('p', {class:'help', text:'Completar solo para préstamos personales; en compras con tarjeta, dejar en blanco.'})));
+const fFirstInstallmentDate = mkField('firstInstallmentDate', h('label', {for:'f-firstInstallmentDate', text:'Fecha de la primera cuota acordada'}, h('span', {class:'opt', text:' (opcional)'})), [inFirstInstallmentDate], h('div', {}, inFirstInstallmentDate, h('p', {class:'help', text:'Completar para préstamos de una persona; dejar en blanco si es tarjeta de crédito.'})));
 form.append(rInterest.fs, fInstallments, fFirstInstallmentDate);
 
 /* Q13 nota */
@@ -1005,7 +1005,7 @@ function update(){
   if (loanExpense) installmentsLabel.append(h('span', {class:'opt', text:' (opcional)'}));
   rInterest.inputs.forEach(x => x[0].checked = S.interest === x[0].value);
   if (inInstallments.value !== S.installments) inInstallments.value = S.installments;
-  const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan');
+  const personalLoan = (S.type === 'gasto' && S.account === 'loan') || (S.type === 'deuda' && S.cat === 'loan') || (S.type === 'pedirPrestado' && S.loanSource === 'personal');
   fFirstInstallmentDate.hidden = !personalLoan;
   if (inFirstInstallmentDate.value !== S.firstInstallmentDate) inFirstInstallmentDate.value = S.firstInstallmentDate;
   needOut.hidden = !S.need;
