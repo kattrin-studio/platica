@@ -282,7 +282,7 @@ function addWidget(onAdded){
 }
 
 /* ---------- estado del formulario ---------- */
-const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', note:'', investmentType:'', project:'', operation:'', quantity:'', animal:'', productionUnit:'', costDetail:'', area:'', areaUnit:'', estimatedValue:'', estimatedCurrency:'COP', estimatedRate:'', lossValue:'', lossCurrency:'COP', lossRate:''});
+const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', loanSource:'', loanCard:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', note:'', investmentType:'', project:'', operation:'', quantity:'', animal:'', productionUnit:'', costDetail:'', area:'', areaUnit:'', estimatedValue:'', estimatedCurrency:'COP', estimatedRate:'', lossValue:'', lossCurrency:'COP', lossRate:''});
 let S = blank(), editingId = null, attempted = false;
 
 const accGroup = a => a.kind === 'savings' ? 'Cuentas de ahorro' : a.kind === 'card' ? 'Tarjetas de crédito' : 'Efectivo y billeteras';
@@ -378,8 +378,21 @@ const P = {
     options: s => s.type === 'gasto' ? accOpts(ALLKINDS, true) : accOpts(NONCARD, false),
     newKind: () => null, hint: s => s.account === 'loan' ? 'Este gasto no sale de ninguna de tus cuentas.' : ''
   },
+  loanSource: {
+    vis: s => s.type === 'pedirPrestado',
+    label: () => 'Tipo de préstamo',
+    options: () => [{value:'creditCard', label:'Tarjeta de crédito'}, {value:'personal', label:'Préstamo de una persona'}],
+    newKind: () => null, hint: () => ''
+  },
+  loanCard: {
+    vis: s => s.type === 'pedirPrestado' && s.loanSource === 'creditCard',
+    label: () => '¿Qué tarjeta de crédito?',
+    options: () => DB.accounts.filter(a => a.kind === 'card').map(a => ({value:a.id, label:a.name})),
+    newKind: () => null,
+    hint: () => DB.accounts.some(a => a.kind === 'card') ? '' : 'Agrega una tarjeta de crédito en Configuración para poder seleccionarla.'
+  },
   lender: {
-    vis: s => (s.type === 'gasto' && s.account === 'loan') || s.type === 'pedirPrestado',
+    vis: s => (s.type === 'gasto' && s.account === 'loan') || (s.type === 'pedirPrestado' && s.loanSource === 'personal'),
     label: () => '¿Quién te prestó?',
     options: () => DB.persons.map(n => ({value:n, label:n})),
     newKind: () => 'person', newLabel: () => '+ Agregar persona nueva…', newInput: () => 'Nombre de la persona', hint: () => ''
@@ -404,7 +417,7 @@ const P = {
     newKind: () => 'currency', newLabel: () => 'Otra…', newInput: () => 'Escribe la moneda (por ejemplo, EUR)', hint: () => '', noPlaceholder: true
   }
 };
-const PORDER = ['investmentType','project','operation','animal','cat','goal','empresa','account','lender','person','currency'];
+const PORDER = ['investmentType','project','operation','animal','cat','goal','empresa','account','loanSource','loanCard','lender','person','currency'];
 const resetVal = k => k === 'currency' ? 'COP' : '';
 
 function sanitize(){
@@ -492,6 +505,7 @@ function buildRow(s, id, registrado){
     id, fecha:s.date, hora:s.time, franja:franja(s.time), tipo:TYPES[s.type],
     categoria:catLabel(s), meta:s.type === 'ahorro' || s.type === 'gasto' || (s.type === 'transf' && s.goalSource === 'si') ? s.goal : '', empresa:s.empresa || '', cuenta:accName(s.account),
     quien:s.lender || '', persona:s.person || '', clasificacion:accountClassification(s.account),
+    origenPrestamo:s.type === 'pedirPrestado' ? s.loanSource === 'creditCard' ? 'Tarjeta de crédito: ' + accName(s.loanCard) : 'Préstamo personal' : '',
     monto:invNoMoney || !s.amount ? '' : fromScaled(toScaled(s.amount, 2), 2, false), moneda:invNoMoney ? '' : s.currency,
     tasa:invNoMoney || !s.amount ? '' : (s.currency === 'COP' ? '1' : fromScaled(toScaled(s.rate, 4), 4, true)),
     montoCop:cop == null ? '' : fromScaled(cop, 2, false),
@@ -526,7 +540,7 @@ const COLS = [
   ['categoria','Categoría'],['empresa','Empresa'],['cuenta','Cuenta o medio de pago'],['quien','Quién me prestó'],
   ['persona','Persona relacionada / Para quién'],['monto','Monto'],['moneda','Moneda'],['tasa','Tasa de cambio'],
   ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)'],['intereses','¿Aplica intereses?'],['cuotas','Número de cuotas'],['primeraCuota','Fecha de la primera cuota acordada'],
-  ['tipoInversion','Tipo de inversión'],['proyecto','Proyecto'],['operacion','Operación'],['efectoCaja','Efecto en caja'],['cantidad','Cantidad'],['unidadCantidad','Unidad de cantidad'],['tipoAnimal','Tipo de animal'],['detalleCosto','Detalle del costo'],['area','Área'],['unidadArea','Unidad de área'],['valorEstimado','Valor estimado actualizado'],['monedaValorEstimado','Moneda del valor estimado'],['tasaValorEstimado','Tasa de cambio del valor estimado'],['valorEstimadoCop','Valor estimado en COP'],['valorPerdida','Valor monetario de la pérdida'],['monedaValorPerdida','Moneda del valor de la pérdida'],['tasaValorPerdida','Tasa de cambio del valor de la pérdida'],['valorPerdidaCop','Valor de la pérdida en COP']
+  ['tipoInversion','Tipo de inversión'],['proyecto','Proyecto'],['operacion','Operación'],['efectoCaja','Efecto en caja'],['cantidad','Cantidad'],['unidadCantidad','Unidad de cantidad'],['tipoAnimal','Tipo de animal'],['detalleCosto','Detalle del costo'],['area','Área'],['unidadArea','Unidad de área'],['valorEstimado','Valor estimado actualizado'],['monedaValorEstimado','Moneda del valor estimado'],['tasaValorEstimado','Tasa de cambio del valor estimado'],['valorEstimadoCop','Valor estimado en COP'],['valorPerdida','Valor monetario de la pérdida'],['monedaValorPerdida','Moneda del valor de la pérdida'],['tasaValorPerdida','Tasa de cambio del valor de la pérdida'],  ['valorPerdidaCop','Valor de la pérdida en COP'],['origenPrestamo','Origen del préstamo']
 ];
 function columnLetter(number){
   let n = number, out = '';
@@ -684,7 +698,7 @@ function buildPicker(key){
   return wrap;
 }
 const rGoalSource = buildRadios('goalSource', '¿Este dinero sale de una meta de ahorro? (opcional)', [['si','Sí'],['no','No']], 'goalSource');
-form.append(buildPicker('investmentType'), buildPicker('project'), buildPicker('operation'), buildPicker('cat'), rGoalSource.fs, buildPicker('goal'), buildPicker('empresa'), buildPicker('account'), buildPicker('lender'), buildPicker('person'));
+form.append(buildPicker('investmentType'), buildPicker('project'), buildPicker('operation'), buildPicker('cat'), rGoalSource.fs, buildPicker('goal'), buildPicker('empresa'), buildPicker('account'), buildPicker('loanSource'), buildPicker('loanCard'), buildPicker('lender'), buildPicker('person'));
 
 /* Q8 monto, Q9 moneda, Q10 tasa */
 const inAmount = h('input', {id:'f-amount', type:'number', min:'0', max:MAX_AMOUNT, step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-amount'});
@@ -800,7 +814,7 @@ form.addEventListener('keydown', e => {
 });
 
 /* ---------- validación ---------- */
-const KEYORDER = ['date','time','type','investmentType','project','operation','cat','goal','empresa','account','lender','person','amount','currency','rate','quantity','animal','productionUnit','costDetail','area','areaUnit','estimatedValue','estimatedCurrency','estimatedRate','lossValue','lossCurrency','lossRate','need','fixvar','interest','installments','firstInstallmentDate','note'];
+const KEYORDER = ['date','time','type','investmentType','project','operation','cat','goal','empresa','account','loanSource','loanCard','lender','person','amount','currency','rate','quantity','animal','productionUnit','costDetail','area','areaUnit','estimatedValue','estimatedCurrency','estimatedRate','lossValue','lossCurrency','lossRate','need','fixvar','interest','installments','firstInstallmentDate','note'];
 function validate(){
   const e = {};
   const pending = 'Escribe el nombre nuevo y pulsa «Agregar», o elige otra opción.';
