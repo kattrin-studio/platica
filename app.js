@@ -145,6 +145,7 @@ const FOR_WHOM = ['YO','PAREJA','FAMILIA','AMIGOS'];
 const LOAN_DEBT = 'Préstamo de una persona';
 const MAX_SAVINGS_GOALS = 16;
 const MAX_INVESTMENT_PROJECTS = 50;
+const MAX_ANIMAL_TYPES = 80;
 const INVESTMENT_TYPES = ['Cuenta remunerada','CDT','Acción','ETF','Cripto','Ganado','Cultivo','Terreno'];
 const INVESTMENT_OPERATIONS = {
   'Cuenta remunerada':['Aporte','Interés o rendimiento','Retiro de capital','Comisión','Impuesto','Actualización de valor'],
@@ -171,11 +172,11 @@ const freshDB = () => ({
   savingsGoals: ['Carro','Casa','Fondo de emergencia','Viajes','Educación','Jubilación','Emprendimiento','Salud','Otra meta'],
   currencies: ['COP','USD'],
   otherDebts: ['Cuota del apartamento'],
-  investmentProjects: []
+  investmentProjects: [],
+  animalTypes: []
 });
 const DB = freshDB();
 let accSeq = 2;
-let invProjectSeq = 0;
 const MAX_ACCOUNTS_PER_KIND = 20;
 const records = [];
 const accOf = id => DB.accounts.find(a => a.id === id);
@@ -195,13 +196,15 @@ function cleanText(kind, raw){
   if (kind === 'currency') return t.toUpperCase();
   return t.replace(/(^|\s)(\S)/gu, (m, a, b) => a + b.toUpperCase());
 }
+const investmentProjectId = (type, name) => 'inv:' + type + ':' + norm(name);
 const KINDS = {
   person: {max:60, existing:() => DB.persons.map(n => ({value:n, label:n})), create:l => { DB.persons.push(l); return {value:l, label:l}; }},
   company:{max:80, existing:() => DB.companies.map(n => ({value:n, label:n})), create:l => { DB.companies.push(l); return {value:l, label:l}; }},
   expcat: {max:60, reserved:['otro'], existing:() => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra].map(n => ({value:n, label:n})), create:l => { DB.expenseExtra.push(l); return {value:l, label:l}; }},
   savingGoal: {max:60, maxItems:MAX_SAVINGS_GOALS, existing:() => DB.savingsGoals.map(n => ({value:n, label:n})), create:l => { DB.savingsGoals.push(l); return {value:l, label:l}; }},
   currency:{max:10, existing:() => DB.currencies.map(n => ({value:n, label:n})), create:l => { DB.currencies.push(l); return {value:l, label:l}; }},
-  investmentProject:{max:80, maxItems:MAX_INVESTMENT_PROJECTS, existing:() => DB.investmentProjects.filter(p => p.type === S.investmentType).map(p => ({value:p.id, label:p.name})), create:l => { const p={id:'inv-' + (++invProjectSeq), name:l, type:S.investmentType}; DB.investmentProjects.push(p); return {value:p.id, label:p.name}; }},
+  investmentProject:{max:80, maxItems:MAX_INVESTMENT_PROJECTS, existing:c => DB.investmentProjects.filter(p => p.type === (c ? c.investmentType : S.investmentType)).map(p => ({value:p.id, label:p.name})), create:(l, c) => { const type = c ? c.investmentType : S.investmentType; const p={id:investmentProjectId(type, l), name:l, type}; DB.investmentProjects.push(p); markCatalogsChanged(); return {value:p.id, label:p.name}; }},
+  animal:{max:80, maxItems:MAX_ANIMAL_TYPES, existing:() => DB.animalTypes.map(n => ({value:n, label:n})), create:l => { DB.animalTypes.push(l); markCatalogsChanged(); return {value:l, label:l}; }},
   debt:   {max:80, existing:() => [
             ...DB.accounts.filter(a => a.kind === 'card').map(a => ({value:'card:' + a.id, label:a.name})),
             {value:'loan', label:LOAN_DEBT},
@@ -213,12 +216,13 @@ function numericSuffixPair(a, b){
   const x = a.match(/^(.*\D)(\d+)$/), y = b.match(/^(.*\D)(\d+)$/);
   return !!(x && y && norm(x[1]) === norm(y[1]) && x[2] !== y[2]);
 }
-function tryAdd(kind, raw){
+function tryAdd(kind, raw, context){
   const K = KINDS[kind], clean = cleanText(kind, raw);
   if (!clean) return {status:'empty'};
+  if (kind === 'investmentProject' && !INVESTMENT_TYPES.includes(context ? context.investmentType : S.investmentType)) return {status:'type'};
   const n = norm(clean);
   if (K.reserved && K.reserved.includes(n)) return {status:'reserved'};
-  const ex = K.existing();
+  const ex = K.existing(context);
   const hit = ex.find(e => norm(e.label) === n);
   if (hit) return {status:'exists', item:hit};
   if (kind === 'investmentProject' && DB.investmentProjects.length >= MAX_INVESTMENT_PROJECTS) return {status:'limit', max:MAX_INVESTMENT_PROJECTS};
@@ -235,6 +239,7 @@ let wSeq = 0;
 function addWidget(onAdded){
   const id = 'w' + (++wSeq);
   let kind = null;
+  let contextProvider = () => null;
   const lbl = h('label', {class:'type-field-label', for:id});
   const input = h('input', {id, type:'text', class:'input', autocomplete:'off'});
   const btn = h('button', {type:'button', class:'btn btn-secondary', text:'Agregar'});
@@ -245,9 +250,11 @@ function addWidget(onAdded){
   function done(item, note){ input.value = ''; sug.hidden = true; sug.replaceChildren(); msg.textContent = ''; onAdded(item, note); }
   function attempt(){
     sug.hidden = true; sug.replaceChildren();
-    const r = tryAdd(kind, input.value);
+    const context = contextProvider();
+    const r = tryAdd(kind, input.value, context);
     if (r.status === 'empty') return say('Escribe un nombre.');
     if (r.status === 'reserved') return say('«Otro» no puede ser el nombre de una categoría. Escribe un nombre específico.');
+    if (r.status === 'type') return say('Elige el tipo de inversión al que pertenece este proyecto.');
     if (r.status === 'limit') return say(kind === 'investmentProject'
       ? 'Máximo de 50 proyectos en total.'
       : 'Máximo de ' + r.max + ' elementos. Quita uno que no esté en uso para agregar otro.');
@@ -259,17 +266,17 @@ function addWidget(onAdded){
         h('p', {class:'type-field-label', text:'¿Quisiste decir «' + r.item.label + '»?'}),
         h('div', {class:'actions'},
           h('button', {type:'button', class:'btn btn-primary btn-sm', text:'Sí, usar «' + r.item.label + '»', onclick:() => done(r.item, 'Se seleccionó «' + r.item.label + '».')}),
-          h('button', {type:'button', class:'btn btn-secondary btn-sm', text:'No, crear «' + r.clean + '»', onclick:() => done(KINDS[kind].create(r.clean), 'Se creó «' + r.clean + '».')})
+          h('button', {type:'button', class:'btn btn-secondary btn-sm', text:'No, crear «' + r.clean + '»', onclick:() => done(KINDS[kind].create(r.clean, context), 'Se creó «' + r.clean + '».')})
         ));
       return;
     }
-    done(KINDS[kind].create(r.clean), 'Se creó «' + r.clean + '».');
+    done(KINDS[kind].create(r.clean, context), 'Se creó «' + r.clean + '».');
   }
   btn.addEventListener('click', attempt);
   input.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); attempt(); } });
   return {
     el, input,
-    configure(k, label){ kind = k; lbl.textContent = label; input.maxLength = KINDS[k].max; },
+    configure(k, label, getContext){ kind = k; contextProvider = getContext || (() => null); lbl.textContent = label; input.maxLength = KINDS[k].max; },
     reset(){ input.value = ''; msg.textContent = ''; sug.hidden = true; sug.replaceChildren(); }
   };
 }
@@ -321,6 +328,15 @@ const P = {
     label: () => 'Operación',
     options: s => (INVESTMENT_OPERATIONS[s.investmentType] || []).map(o => ({value:o, label:o})),
     newKind: () => null, newLabel: () => '', newInput: () => '', hint: () => ''
+  },
+  animal: {
+    vis: s => s.type === 'inversion' && s.investmentType === 'Ganado' && ['Compra o adquisición','Venta','Nacimiento','Mortalidad'].includes(s.operation),
+    label: () => 'Tipo de animal',
+    options: () => DB.animalTypes.map(n => ({value:n, label:n})),
+    newKind: () => DB.animalTypes.length < MAX_ANIMAL_TYPES ? 'animal' : null,
+    newLabel: () => 'Agregar tipo de animal nuevo…',
+    newInput: () => 'Nombre del animal',
+    hint: () => ''
   },
   cat: {
     vis: s => s.type !== 'prestamo' && s.type !== 'inversion',
@@ -388,7 +404,7 @@ const P = {
     newKind: () => 'currency', newLabel: () => 'Otra…', newInput: () => 'Escribe la moneda (por ejemplo, EUR)', hint: () => '', noPlaceholder: true
   }
 };
-const PORDER = ['investmentType','project','operation','cat','goal','empresa','account','lender','person','currency'];
+const PORDER = ['investmentType','project','operation','animal','cat','goal','empresa','account','lender','person','currency'];
 const resetVal = k => k === 'currency' ? 'COP' : '';
 
 function sanitize(){
@@ -638,7 +654,7 @@ function buildPicker(key){
       S.estimatedValue = ''; S.estimatedCurrency = 'COP'; S.estimatedRate = '';
     }
     if (key === 'project' && S.project === '__new__'){
-      widget.configure('investmentProject', 'Nombre del proyecto');
+      widget.configure('investmentProject', 'Nombre del proyecto', () => ({investmentType:S.investmentType}));
       widget.reset();
       widget.el.hidden = false;
     }
@@ -659,7 +675,7 @@ function buildPicker(key){
       sel.value = S[key] || '';
       const isNew = S[key] === '__new__' && !!nk;
       widget.el.hidden = !isNew;
-      if (isNew) widget.configure(nk, def.newInput(S));
+      if (isNew) widget.configure(nk, def.newInput(S), nk === 'investmentProject' ? () => ({investmentType:S.investmentType}) : null);
       hint.textContent = def.hint(S);
       hint.hidden = !hint.textContent;
       if (def.optional && def.optional(S)) lab.append(h('span', {class:'opt', text:'(opcional)'}));
@@ -685,9 +701,7 @@ const inQuantity = h('input', {id:'f-quantity', type:'number', min:'0', step:'0.
 inQuantity.addEventListener('input', () => { S.quantity = inQuantity.value; update(); });
 const fQuantity = mkField('quantity', h('label', {for:'f-quantity', text:'Cantidad'}), [inQuantity], h('div', {}, inQuantity));
 
-const inAnimal = h('input', {id:'f-animal', type:'text', class:'input', maxlength:'80', 'aria-describedby':'e-animal'});
-inAnimal.addEventListener('input', () => { S.animal = inAnimal.value; update(); });
-const fAnimal = mkField('animal', h('label', {for:'f-animal', text:'Tipo de animal'}), [inAnimal], h('div', {}, inAnimal));
+const fAnimal = buildPicker('animal');
 
 const inProductionUnit = h('input', {id:'f-productionUnit', type:'text', class:'input', maxlength:'40', 'aria-describedby':'e-productionUnit'});
 inProductionUnit.addEventListener('input', () => { S.productionUnit = inProductionUnit.value; update(); });
@@ -924,7 +938,6 @@ function update(){
     (S.investmentType === 'Cultivo' && ['Cosecha','Pérdida','Venta'].includes(S.operation))
   );
   fQuantity.hidden = !quantityNeeded;
-  fAnimal.hidden = !(inv && S.investmentType === 'Ganado' && ['Compra o adquisición','Venta','Nacimiento','Mortalidad'].includes(S.operation));
   fProductionUnit.hidden = !(inv && S.investmentType === 'Cultivo' && ['Cosecha','Pérdida','Venta'].includes(S.operation));
   fCostDetail.hidden = !(inv && ((S.investmentType === 'Ganado' && S.operation === 'Costo asociado') || (S.investmentType === 'Cultivo' && S.operation === 'Costo de producción')));
   const areaNeeded = inv && S.investmentType === 'Terreno' && ['Compra o adquisición','Actualización de valor'].includes(S.operation);
@@ -935,7 +948,6 @@ function update(){
   fEstimatedCurrency.hidden = !valuation;
   fEstimatedRate.hidden = !(valuation && S.estimatedCurrency !== 'COP');
   if (inQuantity.value !== S.quantity) inQuantity.value = S.quantity;
-  if (inAnimal.value !== S.animal) inAnimal.value = S.animal;
   if (inProductionUnit.value !== S.productionUnit) inProductionUnit.value = S.productionUnit;
   if (inCostDetail.value !== S.costDetail) inCostDetail.value = S.costDetail;
   if (inArea.value !== S.area) inArea.value = S.area;
@@ -1202,9 +1214,20 @@ const LISTS = [
   ['Metas de ahorro', 'savingGoal', () => DB.savingsGoals, 'Se ofrecen al registrar un ahorro, un gasto o una transferencia desde una meta. Puedes tener hasta 16 metas; las que ya estén en uso no se pueden quitar.'],
   ['Monedas', 'currency', () => DB.currencies, 'Se guardan en mayúsculas.'],
   ['Otras deudas', 'debt', () => DB.otherDebts, 'La cuota del apartamento inicia aquí como otra deuda; regístrala como Pago de deuda, no como gasto de Hogar. Las tarjetas de crédito y «Préstamo de una persona» ya están incluidas automáticamente.'],
-  ['Proyectos de inversión', 'investmentProject', () => DB.investmentProjects.map(p => p.name), 'Máximo 50 proyectos en total. Se clasifican por el tipo de inversión elegido al crear cada proyecto y no se pueden quitar mientras estén usados.']
+  ['Proyectos de inversión', 'investmentProject', () => DB.investmentProjects.map(p => p.name), 'Elige el tipo de inversión antes de agregar un proyecto. Máximo 50 proyectos; no se pueden quitar mientras estén usados.'],
+  ['Tipos de animal', 'animal', () => DB.animalTypes, 'Se ofrecen al registrar movimientos de ganado. Máximo 80 tipos; no se pueden quitar mientras estén usados.']
 ];
 const chipEls = [];
+let catalogStatusElement = null;
+let catalogVersion = 0;
+let catalogLoadVersion = 0;
+let catalogDirty = false;
+function setCatalogStatus(text){ if (catalogStatusElement) catalogStatusElement.textContent = text; }
+function markCatalogsChanged(){
+  catalogVersion++;
+  catalogDirty = true;
+  persistCatalogs();
+}
 function itemUsed(kind, name){
   if (kind === 'person') return records.some(r => r.form.person === name || r.form.lender === name) || S.person === name || S.lender === name;
   if (kind === 'company') return records.some(r => r.form.empresa === name) || S.empresa === name;
@@ -1216,6 +1239,7 @@ function itemUsed(kind, name){
     const p = DB.investmentProjects.find(x => x.name === name);
     return !!p && (records.some(r => r.form.project === p.id) || S.project === p.id);
   }
+  if (kind === 'animal') return records.some(r => r.form.animal === name) || S.animal === name;
   return true;
 }
 function canShowRemove(kind, name){
@@ -1224,6 +1248,7 @@ function canShowRemove(kind, name){
   if (kind === 'currency') return !['COP','USD'].includes(name);
   if (kind === 'debt') return DB.otherDebts.includes(name);
   if (kind === 'investmentProject') return DB.investmentProjects.some(p => p.name === name);
+  if (kind === 'animal') return DB.animalTypes.includes(name);
   return true;
 }
 function canRemoveItem(kind, name){ return canShowRemove(kind, name) && !itemUsed(kind, name); }
@@ -1231,11 +1256,11 @@ function removeItem(kind, name){
   if (kind === 'investmentProject'){
     const i = DB.investmentProjects.findIndex(p => p.name === name);
     if (i < 0 || !canRemoveItem(kind, name)) return;
-    DB.investmentProjects.splice(i, 1); refreshChips(); update(); return;
+    DB.investmentProjects.splice(i, 1); markCatalogsChanged(); refreshChips(); update(); return;
   }
-  const list = kind === 'person' ? DB.persons : kind === 'company' ? DB.companies : kind === 'expcat' ? DB.expenseExtra : kind === 'savingGoal' ? DB.savingsGoals : kind === 'currency' ? DB.currencies : DB.otherDebts;
+  const list = kind === 'person' ? DB.persons : kind === 'company' ? DB.companies : kind === 'expcat' ? DB.expenseExtra : kind === 'savingGoal' ? DB.savingsGoals : kind === 'currency' ? DB.currencies : kind === 'animal' ? DB.animalTypes : DB.otherDebts;
   const i = list.indexOf(name); if (i < 0 || !canRemoveItem(kind, name)) return;
-  list.splice(i, 1); refreshChips(); update();
+  list.splice(i, 1); if (kind === 'animal') markCatalogsChanged(); refreshChips(); update();
 }
 function refreshChips(){
   LISTS.forEach((l, i) => {
@@ -1258,9 +1283,20 @@ function refreshChips(){
     chipEls[i] = ul;
     const w = addWidget((item, text) => { refreshChips(); update(); w.say(text); });
     w.say = t => { const m = w.el.querySelector('[role=status]'); m.textContent = t; };
-    w.configure(l[1], 'Agregar a ' + l[0].toLowerCase());
-    box.append(h('div', {class:'section-gap'}, h('h4', {class:'type-field-label', text:l[0]}), h('p', {class:'help', text:l[3]}), ul, w.el));
+    let typeControl = null, contextProvider = null;
+    if (l[1] === 'investmentProject'){
+      const typeSelect = h('select', {id:'project-manager-type', class:'input'},
+        h('option', {value:'', text:'Selecciona…'}),
+        INVESTMENT_TYPES.map(type => h('option', {value:type, text:type})));
+      if (INVESTMENT_TYPES.includes(S.investmentType)) typeSelect.value = S.investmentType;
+      typeControl = h('div', {class:'field'}, h('label', {for:'project-manager-type', class:'type-field-label'}, 'Tipo de inversión del proyecto'), typeSelect);
+      contextProvider = () => ({investmentType:typeSelect.value});
+    }
+    w.configure(l[1], 'Agregar a ' + l[0].toLowerCase(), contextProvider);
+    box.append(h('div', {class:'section-gap'}, h('h4', {class:'type-field-label', text:l[0]}), h('p', {class:'help', text:l[3]}), typeControl, ul, w.el));
   });
+  catalogStatusElement = h('p', {class:'help', role:'status', 'aria-live':'polite'});
+  box.append(catalogStatusElement);
 })();
 
 /* ---------- Inicio de sesión con Google ---------- */
@@ -1301,6 +1337,7 @@ function enterApp(){
 }
 function wipeSession(){
   SHEET.dests.forEach(d => clearTimeout(d.timer));
+  catalogVersion++; catalogLoadVersion++; catalogDirty = false;
   SHEET.dests = []; SHEET.activeId = ''; listSig = '';
   records.length = 0;
   Object.assign(DB, freshDB()); accSeq = 2;
@@ -1393,6 +1430,8 @@ $('#btnConfigureGoogle').addEventListener('click', () => {
    hojas que esta app crea; la app las vuelve a encontrar en cualquier dispositivo con la misma cuenta. */
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const TAB = 'Movimientos';
+const CATALOG_TAB = 'Catalogos';
+const CATALOG_HEADER = 'Catálogo de proyectos y tipos de animal (no editar)';
 const DRIVE = {token:'', exp:0, ready:false, loading:false};
 let tokenClient = null;
 const SHEET = {dests:[], activeId:'', seq:0};
@@ -1426,6 +1465,114 @@ async function gapi(url, opt){
   let j = null; try { j = await r.json(); } catch (_) {}
   if (!r.ok){ const e = new Error((j && j.error && j.error.message) || ('Error ' + r.status)); e.status = r.status; e.fatal = r.status === 400 || r.status === 403 || r.status === 404; throw e; }
   return j;
+}
+async function ensureCatalogSheet(d){
+  const base = 'https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId;
+  const readTabs = async () => {
+    const j = await gapi(base + '?fields=sheets.properties(sheetId,title)');
+    return (j.sheets || []).map(s => s.properties).find(p => p.title === CATALOG_TAB);
+  };
+  let tab = await readTabs();
+  if (!tab){
+    try {
+      await gapi(base + ':batchUpdate', {method:'POST', body:JSON.stringify({requests:[{addSheet:{properties:{title:CATALOG_TAB, hidden:true}}}]})});
+    } catch (e) {
+      tab = await readTabs();
+      if (!tab) throw e;
+    }
+    if (!tab) tab = await readTabs();
+  }
+  const range = encodeURIComponent(CATALOG_TAB + '!A1');
+  const cell = await gapi(base + '/values/' + range);
+  const header = cell.values && cell.values[0] ? String(cell.values[0][0] || '') : '';
+  if (!header){
+    await gapi(base + '/values/' + range + '?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[[CATALOG_HEADER]]})});
+  } else if (header !== CATALOG_HEADER){
+    throw new Error('La pestaña «' + CATALOG_TAB + '» ya existe y tiene un contenido distinto. No se modificó.');
+  }
+}
+function catalogData(){
+  return {
+    version:1,
+    animals:DB.animalTypes.slice(),
+    projects:DB.investmentProjects.map(p => ({name:p.name, type:p.type}))
+  };
+}
+async function writeCatalogs(d, data){
+  await ensureCatalogSheet(d);
+  await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId + '/values/' + encodeURIComponent(CATALOG_TAB + '!A2') + '?valueInputOption=RAW', {
+    method:'PUT',
+    body:JSON.stringify({values:[[JSON.stringify(data)]]})
+  });
+}
+async function readCatalogs(d){
+  await ensureCatalogSheet(d);
+  const j = await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId + '/values/' + encodeURIComponent(CATALOG_TAB + '!A2'));
+  const raw = j.values && j.values[0] ? String(j.values[0][0] || '') : '';
+  if (!raw) return {animals:[], projects:[]};
+  let data;
+  try { data = JSON.parse(raw); } catch (_) { throw new Error('El catálogo guardado en Google Sheets no tiene un formato válido.'); }
+  if (!data || data.version !== 1 || !Array.isArray(data.animals) || !Array.isArray(data.projects)) {
+    throw new Error('El catálogo guardado en Google Sheets tiene una versión o estructura no compatible.');
+  }
+  const animals = [], projects = [];
+  data.animals.forEach(value => {
+    if (typeof value !== 'string') throw new Error('El catálogo contiene un tipo de animal no válido.');
+    const name = cleanText('animal', value);
+    if (name.length > 80) throw new Error('El catálogo contiene un tipo de animal demasiado largo.');
+    if (name && !animals.some(n => norm(n) === norm(name))) animals.push(name);
+  });
+  data.projects.forEach(value => {
+    if (!value || typeof value.name !== 'string') throw new Error('El catálogo contiene un proyecto de inversión no válido.');
+    const name = cleanText('investmentProject', value.name);
+    const type = String(value && value.type || '');
+    if (!name || name.length > 80 || !INVESTMENT_TYPES.includes(type)) throw new Error('El catálogo contiene un proyecto de inversión no válido.');
+    if (!projects.some(p => p.type === type && norm(p.name) === norm(name))) projects.push({name, type});
+  });
+  if (animals.length > MAX_ANIMAL_TYPES || projects.length > MAX_INVESTMENT_PROJECTS) {
+    throw new Error('El catálogo supera el máximo permitido de animales o proyectos.');
+  }
+  return {animals, projects};
+}
+function persistCatalogs(){
+  const d = activeDest();
+  if (!d || !haveToken()){
+    setCatalogStatus('Pendiente: conecta Google Drive y selecciona una hoja para guardar estos catálogos.');
+    return;
+  }
+  const version = catalogVersion;
+  const data = catalogData();
+  d.catalogWrite = (d.catalogWrite || Promise.resolve()).then(async () => {
+    await writeCatalogs(d, data);
+    if (catalogVersion === version && activeDest() === d){
+      catalogDirty = false;
+      setCatalogStatus('Proyectos y tipos de animal guardados en la hoja activa.');
+    }
+  }).catch(e => {
+    if (catalogVersion === version) setCatalogStatus('No se pudieron guardar los catálogos: ' + ((e && e.message) || 'error desconocido'));
+  });
+}
+async function loadCatalogs(d){
+  const request = ++catalogLoadVersion;
+  const version = catalogVersion;
+  setCatalogStatus('Cargando proyectos y tipos de animal desde la hoja activa…');
+  try {
+    const data = await readCatalogs(d);
+    if (request !== catalogLoadVersion || activeDest() !== d) return;
+    if (catalogDirty || catalogVersion !== version){
+      persistCatalogs();
+      return;
+    }
+    DB.animalTypes = data.animals;
+    DB.investmentProjects = data.projects.map(p => ({id:investmentProjectId(p.type, p.name), name:p.name, type:p.type}));
+    catalogDirty = false;
+    refreshChips(); update();
+    setCatalogStatus('Proyectos y tipos de animal cargados desde la hoja activa.');
+  } catch (e) {
+    if (request === catalogLoadVersion && activeDest() === d){
+      setCatalogStatus('No se pudieron cargar los catálogos: ' + ((e && e.message) || 'error desconocido'));
+    }
+  }
 }
 async function listSheets(){
   const q = "appProperties has { key='registroMov' and value='1' } and trashed=false and mimeType='application/vnd.google-apps.spreadsheet'";
@@ -1475,6 +1622,7 @@ async function loadSheets(){
     const act = SHEET.dests.find(x => x.id === SHEET.activeId) || SHEET.dests.find(x => x.flag) || SHEET.dests[0];
     SHEET.activeId = act.id; listSig = ''; DRIVE.ready = true;
     authBarHide();
+    await loadCatalogs(act);
     queueUnsynced(act);
     renderSync(); retryAll();
     driveMsg('Listo: tus movimientos se guardan en «' + act.name + '».');
@@ -1645,7 +1793,7 @@ function renderSync(){
           h('div', {class:'help'}, h('a', {href:x.link, target:'_blank', rel:'noopener', text:'Abrir en Google Sheets'})),
           h('div', {class:'help', 'data-st':x.id})),
         h('div', {class:'btns'},
-          h('button', {type:'button', class:'btn btn-secondary btn-sm', disabled:act, text:'Usar esta hoja', 'aria-label':'Usar ' + x.name + ' como hoja activa', onclick:async () => { SHEET.activeId = x.id; renderSync(); flushDest(x); await persistActive(); }}),
+          h('button', {type:'button', class:'btn btn-secondary btn-sm', disabled:act, text:'Usar esta hoja', 'aria-label':'Usar ' + x.name + ' como hoja activa', onclick:async () => { SHEET.activeId = x.id; renderSync(); flushDest(x); await persistActive(); await loadCatalogs(x); }}),
           h('button', {type:'button', class:'btn btn-secondary btn-sm', text:'Probar conexión', 'aria-label':'Probar conexión con ' + x.name, onclick:() => testDest(x)}))));
     }
   }
@@ -1658,7 +1806,7 @@ async function testDest(x){
   const r = await send(x, {action:'ping'});
   m.textContent = r.ok ? 'Conexión confirmada con «' + r.tab + '». Tus movimientos se guardan en la pestaña «' + TAB + '».' : 'Falló la prueba con «' + x.name + '»: ' + r.error;
 }
-$('#destSel').addEventListener('change', async e => { SHEET.activeId = e.target.value; renderSync(); const d = activeDest(); if (d) flushDest(d); await persistActive(); });
+$('#destSel').addEventListener('change', async e => { SHEET.activeId = e.target.value; renderSync(); const d = activeDest(); if (d){ flushDest(d); await persistActive(); await loadCatalogs(d); } });
 function retryAll(){ SHEET.dests.forEach(x => { if (x.queue.length){ x.error = ''; x.fatal = false; x.auth = false; x.attempts = 0; flushDest(x); } }); }
 $('#btnRetry').addEventListener('click', retryAll);
 $('#btnBulk').addEventListener('click', () => {
@@ -1684,6 +1832,7 @@ $('#btnNewSheet').addEventListener('click', async () => {
     const d = newDest(); d.sheetId = f.id; d.name = f.name; d.link = f.link; d.flag = true;
     SHEET.dests.unshift(d); SHEET.activeId = d.id; listSig = '';
     await persistActive();
+    await loadCatalogs(d);
     $('#dName').value = '';
     renderSync(); driveMsg('Listo: se creó «' + f.name + '» y ahora es tu hoja activa.');
   } catch (e) { driveMsg(friendly(e)); }
