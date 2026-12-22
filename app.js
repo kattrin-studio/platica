@@ -126,8 +126,8 @@ function franja(t){
 }
 
 /* ---------- catálogos ---------- */
-const TYPES = {ingreso:'Ingreso', gasto:'Gasto o compra', ahorro:'Ahorro', deuda:'Pago de deuda', transf:'Transferencia entre mis propias cuentas', prestamo:'Préstamo que hice', pedirPrestado:'Pedir prestado', inversion:'Inversión'};
-const TYPE_ORDER = ['ingreso','gasto','ahorro','deuda','transf','prestamo','pedirPrestado','inversion'];
+const TYPES = {ingreso:'Ingreso', gasto:'Gasto o compra', ahorro:'Ahorro', deuda:'Pago de deuda', transf:'Transferencia entre mis propias cuentas', prestamo:'Préstamo que hice', pedirPrestado:'Pedir prestado', inversion:'Inversión', ajuste:'Ajuste de saldo'};
+const TYPE_ORDER = ['ingreso','gasto','ahorro','deuda','transf','prestamo','pedirPrestado','inversion','ajuste'];
 const EXPENSE_BASE = [
   ['Hogar','Administración, servicios, reparaciones'],
   ['Alimentación','Mercado, comidas fuera de casa'],
@@ -282,7 +282,7 @@ function addWidget(onAdded){
 }
 
 /* ---------- estado del formulario ---------- */
-const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', loanSource:'', loanCard:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', note:'', investmentType:'', project:'', operation:'', quantity:'', animal:'', productionUnit:'', costDetail:'', area:'', areaUnit:'', estimatedValue:'', estimatedCurrency:'COP', estimatedRate:'', lossValue:'', lossCurrency:'COP', lossRate:''});
+const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', loanSource:'', loanCard:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', cashEffect:'', actualValue:'', excelValue:'', note:'', investmentType:'', project:'', operation:'', quantity:'', animal:'', productionUnit:'', costDetail:'', area:'', areaUnit:'', estimatedValue:'', estimatedCurrency:'COP', estimatedRate:'', lossValue:'', lossCurrency:'COP', lossRate:''});
 let S = blank(), editingId = null, attempted = false;
 
 const accGroup = a => a.kind === 'savings' ? 'Cuentas de ahorro' : a.kind === 'card' ? 'Tarjetas de crédito' : 'Efectivo y billeteras';
@@ -293,6 +293,22 @@ function accOpts(kinds, withLoan){
 }
 const NONCARD = ['cash','nequi','daviplata','savings'];
 const ALLKINDS = ['cash','nequi','daviplata','savings','card'];
+const ADJUSTMENT_DEBT_PREFIX = 'adjustment-debt:';
+function adjustmentAccountOptions(){
+  return [
+    ...accOpts(ALLKINDS, false),
+    {value:ADJUSTMENT_DEBT_PREFIX + 'loan', label:LOAN_DEBT, group:'Préstamos y otras deudas'},
+    ...DB.otherDebts.map(name => ({value:ADJUSTMENT_DEBT_PREFIX + name, label:name, group:'Préstamos y otras deudas'}))
+  ];
+}
+function adjustmentAccountName(id){
+  if (id === ADJUSTMENT_DEBT_PREFIX + 'loan') return LOAN_DEBT;
+  if (id.startsWith(ADJUSTMENT_DEBT_PREFIX)) return id.slice(ADJUSTMENT_DEBT_PREFIX.length);
+  return accName(id);
+}
+function adjustmentIsLiability(id){
+  return id.startsWith(ADJUSTMENT_DEBT_PREFIX) || (!!accOf(id) && accOf(id).kind === 'card');
+}
 
 /* definiciones de las preguntas con lista (4, 4-Salario, 5, 6, 7, 9) */
 function investmentCashEffect(s){
@@ -339,7 +355,7 @@ const P = {
     hint: () => ''
   },
   cat: {
-    vis: s => s.type !== 'prestamo' && s.type !== 'pedirPrestado' && s.type !== 'inversion',
+    vis: s => s.type !== 'prestamo' && s.type !== 'pedirPrestado' && s.type !== 'inversion' && s.type !== 'ajuste',
     label: s => !s.type ? 'Categoría o destino (elige primero el tipo)' : ({gasto:'Categoría del gasto', ingreso:'Categoría del ingreso', deuda:'¿A qué deuda le estás pagando?', transf:'¿Hacia qué cuenta o entidad va el dinero?', ahorro:'¿A qué entidad estás enviando el dinero para ahorrar?'})[s.type],
     options: s => {
       if (!s.type) return [];
@@ -373,9 +389,9 @@ const P = {
     newKind: () => 'company', newLabel: () => '+ Agregar empresa nueva…', newInput: () => 'Nombre de la empresa', hint: () => ''
   },
   account: {
-    label: s => s.type === 'inversion' ? 'Cuenta o medio de pago' : !s.type ? '¿Con qué cuenta o medio se relaciona?' : s.type === 'pedirPrestado' ? '¿A qué cuenta entró el dinero?' : s.type === 'gasto' ? '¿Con qué pagaste?' : s.type === 'ingreso' ? '¿Dónde entró el dinero?' : '¿De qué cuenta sale el dinero?',
+    label: s => s.type === 'inversion' || s.type === 'ajuste' ? 'Cuenta o medio de pago' : !s.type ? '¿Con qué cuenta o medio se relaciona?' : s.type === 'pedirPrestado' ? '¿A qué cuenta entró el dinero?' : s.type === 'gasto' ? '¿Con qué pagaste?' : s.type === 'ingreso' ? '¿Dónde entró el dinero?' : '¿De qué cuenta sale el dinero?',
     vis: s => s.type === 'inversion' ? investmentMoneyOperation(s) : true,
-    options: s => s.type === 'gasto' ? accOpts(ALLKINDS, true) : accOpts(NONCARD, false),
+    options: s => s.type === 'ajuste' ? adjustmentAccountOptions() : s.type === 'gasto' ? accOpts(ALLKINDS, true) : accOpts(NONCARD, false),
     newKind: () => null, hint: s => s.account === 'loan' ? 'Este gasto no sale de ninguna de tus cuentas.' : ''
   },
   loanSource: {
@@ -421,6 +437,14 @@ const PORDER = ['investmentType','project','operation','animal','cat','goal','em
 const resetVal = k => k === 'currency' ? 'COP' : '';
 
 function sanitize(){
+  if (S.type === 'ajuste'){
+    S.currency = 'COP'; S.rate = ''; S.time = '';
+    const calculation = adjustmentCalculation(S);
+    S.amount = calculation ? fromScaled(calculation.amount, 2, false) : '';
+    S.cashEffect = calculation ? calculation.effect : '';
+  }
+  else if (!S.time) S.time = nowStr();
+  if (S.type !== 'ajuste'){ S.cashEffect = ''; S.actualValue = ''; S.excelValue = ''; }
   if (S.type !== 'transf') S.goalSource = '';
   if (S.type !== 'inversion'){
     S.investmentType = '';
@@ -474,6 +498,16 @@ const MAX_AMOUNT = '999999999.99';
 const MAX_RATE = '9999.9999';
 const reAmount = /^(\d+(\.\d{1,2})?|\.\d{1,2})$/;
 const reRate = /^(\d+(\.\d{1,4})?|\.\d{1,4})$/;
+function adjustmentCalculation(s){
+  if (s.type !== 'ajuste' || !s.account || !reAmount.test(s.actualValue) || !reAmount.test(s.excelValue)) return null;
+  const actual = toScaled(s.actualValue, 2);
+  const spreadsheet = toScaled(s.excelValue, 2);
+  const difference = adjustmentIsLiability(s.account) ? spreadsheet - actual : actual - spreadsheet;
+  return {
+    amount: difference < 0n ? -difference : difference,
+    effect: difference > 0n ? 'Entrada' : difference < 0n ? 'Salida' : ''
+  };
+}
 function copOf(s){
   if (!reAmount.test(s.amount)) return null;
   const cents = toScaled(s.amount, 2);
@@ -504,8 +538,8 @@ function buildRow(s, id, registrado){
   const quantityUnit = s.type !== 'inversion' ? '' : s.investmentType === 'Ganado' ? 'cabezas' : s.investmentType === 'Cultivo' ? s.productionUnit : s.investmentType === 'Cripto' ? 'unidades' : s.investmentType === 'Acción' ? 'acciones' : s.investmentType === 'ETF' ? 'participaciones' : '';
   return {
     id, fecha:s.date, hora:s.time, franja:franja(s.time), tipo:TYPES[s.type],
-    categoria:catLabel(s), meta:s.type === 'ahorro' || s.type === 'gasto' || (s.type === 'transf' && s.goalSource === 'si') ? s.goal : '', empresa:s.empresa || '', cuenta:accName(s.account),
-    quien:s.lender || '', persona:s.person || '', clasificacion:s.type === 'pedirPrestado' ? 'DEUDAS' : accountClassification(s.account),
+    categoria:catLabel(s), meta:s.type === 'ahorro' || s.type === 'gasto' || (s.type === 'transf' && s.goalSource === 'si') ? s.goal : '', empresa:s.empresa || '', cuenta:s.type === 'ajuste' ? adjustmentAccountName(s.account) : accName(s.account),
+    quien:s.lender || '', persona:s.person || '', clasificacion:s.type === 'pedirPrestado' || (s.type === 'ajuste' && adjustmentIsLiability(s.account)) ? 'DEUDAS' : accountClassification(s.account),
     origenPrestamo:s.type === 'pedirPrestado' ? s.loanSource === 'creditCard' ? accName(s.loanCard) : 'Préstamo' : '',
     monto:invNoMoney || !s.amount ? '' : fromScaled(toScaled(s.amount, 2), 2, false), moneda:invNoMoney ? '' : s.currency,
     tasa:invNoMoney || !s.amount ? '' : (s.currency === 'COP' ? '1' : fromScaled(toScaled(s.rate, 4), 4, true)),
@@ -518,7 +552,9 @@ function buildRow(s, id, registrado){
     tipoInversion:s.type === 'inversion' ? s.investmentType : '',
     proyecto:s.type === 'inversion' ? (project ? project.name : '') : '',
     operacion:s.type === 'inversion' ? s.operation : '',
-    efectoCaja:s.type === 'inversion' ? investmentCashEffect(s) : '',
+    efectoCaja:s.type === 'inversion' ? investmentCashEffect(s) : s.type === 'ajuste' ? s.cashEffect : '',
+    valorActual:s.type === 'ajuste' ? fromScaled(toScaled(s.actualValue, 2), 2, false) : '',
+    valorEnExcel:s.type === 'ajuste' ? fromScaled(toScaled(s.excelValue, 2), 2, false) : '',
     cantidad:s.type === 'inversion' ? s.quantity : '',
     unidadCantidad:quantityUnit,
     tipoAnimal:s.type === 'inversion' ? s.animal : '',
@@ -541,7 +577,7 @@ const COLS = [
   ['categoria','Categoría'],['empresa','Empresa'],['cuenta','Cuenta o medio de pago'],['quien','Quién me prestó'],
   ['persona','Persona relacionada / Para quién'],['monto','Monto'],['moneda','Moneda'],['tasa','Tasa de cambio'],
   ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)'],['intereses','¿Aplica intereses?'],['cuotas','Número de cuotas'],['primeraCuota','Fecha de la primera cuota acordada'],
-  ['tipoInversion','Tipo de inversión'],['proyecto','Proyecto'],['operacion','Operación'],['efectoCaja','Efecto en caja'],['cantidad','Cantidad'],['unidadCantidad','Unidad de cantidad'],['tipoAnimal','Tipo de animal'],['detalleCosto','Detalle del costo'],['area','Área'],['unidadArea','Unidad de área'],['valorEstimado','Valor estimado actualizado'],['monedaValorEstimado','Moneda del valor estimado'],['tasaValorEstimado','Tasa de cambio del valor estimado'],['valorEstimadoCop','Valor estimado en COP'],['valorPerdida','Valor monetario de la pérdida'],['monedaValorPerdida','Moneda del valor de la pérdida'],['tasaValorPerdida','Tasa de cambio del valor de la pérdida'],  ['valorPerdidaCop','Valor de la pérdida en COP'],['origenPrestamo','Origen del préstamo']
+  ['tipoInversion','Tipo de inversión'],['proyecto','Proyecto'],['operacion','Operación'],['efectoCaja','Efecto en caja'],['cantidad','Cantidad'],['unidadCantidad','Unidad de cantidad'],['tipoAnimal','Tipo de animal'],['detalleCosto','Detalle del costo'],['area','Área'],['unidadArea','Unidad de área'],['valorEstimado','Valor estimado actualizado'],['monedaValorEstimado','Moneda del valor estimado'],['tasaValorEstimado','Tasa de cambio del valor estimado'],['valorEstimadoCop','Valor estimado en COP'],['valorPerdida','Valor monetario de la pérdida'],['monedaValorPerdida','Moneda del valor de la pérdida'],['tasaValorPerdida','Tasa de cambio del valor de la pérdida'],['valorPerdidaCop','Valor de la pérdida en COP'],['origenPrestamo','Origen del préstamo'],['valorActual','Valor actual'],['valorEnExcel','Valor en el Excel']
 ];
 function columnLetter(number){
   let n = number, out = '';
@@ -558,6 +594,7 @@ function summaryPairs(r){
     if (v === '' || v == null) continue;
     if (k === 'monto') v = fmtNum(v) + ' ' + r.moneda;
     if (k === 'montoCop') v = fmtNum(v) + ' COP';
+    if (k === 'valorActual' || k === 'valorEnExcel') v = fmtNum(v) + ' COP';
     if (k === 'tasa') v = fmtNum(v);
     if (k === 'moneda' ) continue;
     out.push([label, v]);
@@ -608,7 +645,8 @@ const clockPopover = h('div', {id:'clockPopover', class:'clock-popover', role:'d
 clockMinuteInput.addEventListener('input', () => { const n = Number(clockMinuteInput.value); if (clockMinuteInput.value !== '' && Number.isInteger(n) && n >= 0 && n <= 59) { clockMinute = n; drawClockFace(); } });
 clockPopover.addEventListener('keydown', e => { if (e.key === 'Escape') { clockPopover.hidden = true; clockTrigger.setAttribute('aria-expanded','false'); clockTrigger.focus(); } });
 document.addEventListener('click', e => { if (!clockPopover.hidden && !clockPopover.contains(e.target) && !clockTrigger.contains(e.target)) { clockPopover.hidden = true; clockTrigger.setAttribute('aria-expanded','false'); } });
-const fDate = mkField('date', h('label', {for:'f-date', text:'Fecha del movimiento'}), [inDate], h('div', {}, inDate, h('p', {class:'help', text:'No se permiten fechas futuras.'})));
+const dateLabel = h('label', {for:'f-date', text:'Fecha del movimiento'});
+const fDate = mkField('date', dateLabel, [inDate], h('div', {}, inDate, h('p', {class:'help', text:'No se permiten fechas futuras.'})));
 const fTime = mkField('time', h('label', {for:'clockTrigger', text:'Hora'}), [clockTrigger, inTime], h('div', {class:'clock-container'}, inTime, h('div', {class:'clock-row'}, clockTrigger, franjaOut, btnNow), clockPopover));
 form.append(h('div', {class:'row'}, fDate, fTime));
 function displayClock(value){if(!value)return 'Elige una hora';const parts=value.split(':');const h24=Number(parts[0]),m=Number(parts[1]);return pad(h24%12||12)+':'+pad(m)+' '+(h24>=12?'PM':'AM');}
@@ -625,6 +663,10 @@ const selType = h('select', {id:'f-type', class:'input', 'aria-describedby':'e-t
   TYPE_ORDER.map(k => h('option', {value:k, text:TYPES[k]})));
 selType.addEventListener('change', () => {
   if (S.type !== selType.value){ S.goal = ''; S.goalSource = ''; }
+  if (S.type !== selType.value && (S.type === 'ajuste' || selType.value === 'ajuste')){
+    S.amount = ''; S.actualValue = ''; S.excelValue = ''; S.cashEffect = '';
+  }
+  if (S.type !== selType.value) S.time = selType.value === 'ajuste' ? '' : (S.time || nowStr());
   if (S.type !== selType.value && selType.value !== 'inversion'){
     S.investmentType = ''; S.project = ''; S.operation = '';
   }
@@ -704,13 +746,23 @@ form.append(buildPicker('investmentType'), buildPicker('project'), buildPicker('
 /* Q8 monto, Q9 moneda, Q10 tasa */
 const inAmount = h('input', {id:'f-amount', type:'number', min:'0', max:MAX_AMOUNT, step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-amount'});
 inAmount.addEventListener('input', () => { S.amount = inAmount.value; update(); });
-const fAmount = mkField('amount', h('label', {for:'f-amount', text:'Monto'}), [inAmount], h('div', {}, inAmount, h('p', {class:'help', text:'Mayor que cero, hasta 2 decimales. Máximo 999.999.999,99.'})));
+const amountLabel = h('label', {for:'f-amount', text:'Monto'});
+const amountHelp = h('p', {class:'help', text:'Mayor que cero, hasta 2 decimales. Máximo 999.999.999,99.'});
+const fAmount = mkField('amount', amountLabel, [inAmount], h('div', {}, inAmount, amountHelp));
+const inActualValue = h('input', {id:'f-actualValue', type:'number', min:'0', max:MAX_AMOUNT, step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-actualValue'});
+inActualValue.addEventListener('input', () => { S.actualValue = inActualValue.value; update(); });
+const fActualValue = mkField('actualValue', h('label', {for:'f-actualValue', text:'Valor actual (COP)'}), [inActualValue], h('div', {}, inActualValue));
+const inExcelValue = h('input', {id:'f-excelValue', type:'number', min:'0', max:MAX_AMOUNT, step:'0.01', class:'input', inputmode:'decimal', 'aria-describedby':'e-excelValue'});
+inExcelValue.addEventListener('input', () => { S.excelValue = inExcelValue.value; update(); });
+const fExcelValue = mkField('excelValue', h('label', {for:'f-excelValue', text:'Valor en el Excel (COP)'}), [inExcelValue], h('div', {}, inExcelValue));
+const adjustmentOut = h('p', {class:'help', role:'status', 'aria-live':'polite'});
 const inRate = h('input', {id:'f-rate', type:'number', min:'0', max:MAX_RATE, step:'0.0001', class:'input', inputmode:'decimal', 'aria-describedby':'e-rate'});
 inRate.addEventListener('input', () => { S.rate = inRate.value; update(); });
 const copOut = h('p', {class:'help', role:'status', 'aria-live':'polite'});
 const fRate = mkField('rate', h('label', {for:'f-rate', text:'¿Cuánto es la tasa de cambio?'}), [inRate], h('div', {}, inRate, h('p', {class:'help', text:'Pesos colombianos (COP) por 1 unidad de la moneda. Hasta 4 decimales; máximo 9.999,9999.'})));
 form.append(h('div', {class:'row'}, fAmount, buildPicker('currency'), fRate));
 form.append(copOut);
+form.append(h('div', {class:'row'}, fActualValue, fExcelValue), adjustmentOut);
 
 const inQuantity = h('input', {id:'f-quantity', type:'number', min:'0', step:'0.0001', class:'input', inputmode:'decimal', 'aria-describedby':'e-quantity'});
 inQuantity.addEventListener('input', () => { S.quantity = inQuantity.value; update(); });
@@ -801,8 +853,10 @@ form.append(rInterest.fs, fInstallments, fFirstInstallmentDate);
 /* Q13 nota */
 const inNote = h('input', {id:'f-note', type:'text', class:'input', maxlength:'200', 'aria-describedby':'e-note'});
 const noteCount = h('p', {class:'help'});
+const noteOptional = h('span', {class:'opt', text:'(opcional)'});
+const noteLabel = h('label', {for:'f-note'}, 'Nota ', noteOptional);
 inNote.addEventListener('input', () => { S.note = inNote.value; update(); });
-form.append(mkField('note', h('label', {for:'f-note'}, 'Nota ', h('span', {class:'opt', text:'(opcional)'})), [inNote], h('div', {}, inNote, noteCount)));
+form.append(mkField('note', noteLabel, [inNote], h('div', {}, inNote, noteCount)));
 
 const btnReview = h('button', {id:'btnReview', type:'button', class:'btn btn-primary', text:'Revisar y confirmar'});
 const btnCancelEdit = h('button', {type:'button', class:'btn btn-secondary', text:'Cancelar edición', hidden:true, onclick:() => { cancelEdit(); }});
@@ -815,15 +869,15 @@ form.addEventListener('keydown', e => {
 });
 
 /* ---------- validación ---------- */
-const KEYORDER = ['date','time','type','investmentType','project','operation','cat','goal','empresa','account','loanSource','loanCard','lender','person','amount','currency','rate','quantity','animal','productionUnit','costDetail','area','areaUnit','estimatedValue','estimatedCurrency','estimatedRate','lossValue','lossCurrency','lossRate','need','fixvar','interest','installments','firstInstallmentDate','note'];
+const KEYORDER = ['date','time','type','investmentType','project','operation','cat','goal','empresa','account','loanSource','loanCard','lender','person','amount','currency','rate','actualValue','excelValue','quantity','animal','productionUnit','costDetail','area','areaUnit','estimatedValue','estimatedCurrency','estimatedRate','lossValue','lossCurrency','lossRate','need','fixvar','interest','installments','firstInstallmentDate','note'];
 function validate(){
   const e = {};
   const pending = 'Escribe el nombre nuevo y pulsa «Agregar», o elige otra opción.';
   const now = new Date();
   if (!S.date) e.date = 'Indica la fecha del movimiento.';
   else if (S.date > todayStr()) e.date = 'La fecha no puede ser futura: la app solo registra movimientos que ya ocurrieron.';
-  if (!S.time) e.time = 'Indica la hora.';
-  else if (S.date && !e.date){
+  if (S.type !== 'ajuste' && !S.time) e.time = 'Indica la hora.';
+  else if (S.type !== 'ajuste' && S.time && S.date && !e.date){
     const [y, m, d] = S.date.split('-').map(Number), [hh, mm, ss=0] = S.time.split(':').map(Number);
     if (new Date(y, m-1, d, hh, mm, ss) > now) e.time = 'La hora no puede ser futura.';
   }
@@ -880,13 +934,27 @@ function validate(){
     e.account = 'La cuenta de origen no puede ser la misma que la de destino.';
     e.cat = 'El destino no puede ser la misma cuenta de origen.';
   }
-  const needsMoney = S.type !== 'inversion' || investmentMoneyOperation(S);
+  const needsMoney = S.type === 'ajuste' ? false : S.type !== 'inversion' || investmentMoneyOperation(S);
   if (needsMoney){
     if (inAmount.validity.badInput) e.amount = 'Formato de monto inválido: escribe solo números, con hasta 2 decimales.';
     else if (!S.amount) e.amount = 'Indica el monto.';
     else if (!reAmount.test(S.amount)) e.amount = 'Formato de monto inválido: escribe solo números, con hasta 2 decimales.';
     else if (toScaled(S.amount, 2) <= 0n) e.amount = 'El monto debe ser mayor que cero.';
     else if (toScaled(S.amount, 2) > toScaled(MAX_AMOUNT, 2)) e.amount = 'El monto máximo permitido es 999.999.999,99.';
+  }
+  if (S.type === 'ajuste'){
+    const values = [
+      ['actualValue', S.actualValue, inActualValue, 'Valor actual'],
+      ['excelValue', S.excelValue, inExcelValue, 'Valor en el Excel']
+    ];
+    for (const [key, value, input, label] of values){
+      if (input.validity.badInput) e[key] = label + ': escribe un monto válido con hasta 2 decimales.';
+      else if (value === '') e[key] = 'Indica el ' + label.toLowerCase() + '.';
+      else if (!reAmount.test(value)) e[key] = label + ': escribe solo números, con hasta 2 decimales.';
+      else if (toScaled(value, 2) > toScaled(MAX_AMOUNT, 2)) e[key] = 'El monto máximo permitido es 999.999.999,99.';
+    }
+    const calculation = adjustmentCalculation(S);
+    if (calculation && calculation.amount === 0n) e.excelValue = 'Los saldos coinciden; no hay diferencia que ajustar.';
   }
   if (needsMoney && S.currency !== 'COP'){
     if (inRate.validity.badInput) e.rate = 'Formato de tasa inválido: escribe solo números, con hasta 4 decimales.';
@@ -911,7 +979,8 @@ function validate(){
       if (!Number.isInteger(installments) || installments < 1 || installments > 36) e.installments = 'El número de cuotas debe estar entre 1 y 36.';
     }
   }
-  if (S.note.length > 200) e.note = 'Máximo 200 caracteres.';
+  if (S.type === 'ajuste' && !S.note.trim()) e.note = 'Escribe una nota para identificar la conciliación.';
+  else if (S.note.length > 200) e.note = 'Máximo 200 caracteres.';
   return e;
 }
 function showErrors(errs){
@@ -931,6 +1000,13 @@ function update(){
   if (inDate.value !== S.date) inDate.value = S.date;
   inDate.max = todayStr();
   if (inTime.value !== S.time) inTime.value = S.time;
+  const adjustment = S.type === 'ajuste';
+  dateLabel.textContent = adjustment ? 'Fecha de corte del ajuste' : 'Fecha del movimiento';
+  blocks.time.wrap.hidden = adjustment;
+  fActualValue.hidden = !adjustment;
+  fExcelValue.hidden = !adjustment;
+  if (inActualValue.value !== S.actualValue) inActualValue.value = S.actualValue;
+  if (inExcelValue.value !== S.excelValue) inExcelValue.value = S.excelValue;
   clockTrigger.textContent = '◷  ' + displayClock(S.time);
   franjaOut.textContent = S.time ? 'Franja del día: ' + franja(S.time) : '';
   if (selType.value !== S.type) selType.value = S.type;
@@ -938,15 +1014,24 @@ function update(){
   const t = !!S.type;
   const inv = S.type === 'inversion';
   const money = !inv || investmentMoneyOperation(S);
-  fAmount.hidden = !money;
-  blocks.currency.wrap.hidden = !money;
+  amountLabel.textContent = adjustment ? 'Monto del ajuste (COP)' : 'Monto';
+  amountHelp.textContent = adjustment ? 'Ingresa la diferencia como valor positivo, hasta 2 decimales.' : 'Mayor que cero, hasta 2 decimales. Máximo 999.999.999,99.';
+  fAmount.hidden = !money || adjustment;
+  blocks.currency.wrap.hidden = !money || adjustment;
   if (inv && S.operation === 'Pérdida') fAmount.hidden = true;
   if (inAmount.value !== S.amount) inAmount.value = S.amount;
   const showRate = money && S.currency !== 'COP';
   fRate.hidden = !showRate;
   if (inRate.value !== S.rate) inRate.value = S.rate;
+  adjustmentOut.hidden = !adjustment;
+  const adjustmentResult = adjustmentCalculation(S);
+  if (!adjustment) adjustmentOut.textContent = '';
+  else if (!S.account) adjustmentOut.textContent = 'Selecciona la cuenta, tarjeta o deuda que estás conciliando.';
+  else if (!S.actualValue || !S.excelValue || !adjustmentResult) adjustmentOut.textContent = 'Ingresa ambos saldos para calcular el ajuste automáticamente.';
+  else if (adjustmentResult.amount === 0n) adjustmentOut.textContent = 'Los saldos coinciden; no se necesita un ajuste.';
+  else adjustmentOut.textContent = 'Ajuste: ' + fmtNum(fromScaled(adjustmentResult.amount, 2, false)) + ' COP · ' + adjustmentResult.effect + '. ' + (adjustmentIsLiability(S.account) ? 'En tarjetas y deudas, Entrada aumenta la deuda y Salida la reduce.' : 'En cuentas y billeteras, Entrada aumenta el saldo y Salida lo reduce.');
   const cop = copOf(S);
-  copOut.hidden = !money;
+  copOut.hidden = !money || adjustment;
   copOut.textContent = !money ? '' : S.currency === 'COP' ? (cop != null ? 'Monto en COP: ' + fmtNum(fromScaled(cop, 2, false)) + ' (tasa 1)' : '') : (cop != null ? 'Monto en COP = monto × tasa = ' + fmtNum(fromScaled(cop, 2, false)) + ' COP' : 'Escribe el monto y la tasa para calcular el monto en COP.');
   const quantityNeeded = inv && (
     (['Acción','ETF','Cripto'].includes(S.investmentType) && ['Compra','Venta'].includes(S.operation)) ||
@@ -1012,6 +1097,8 @@ function update(){
   needOut.textContent = S.need ? 'Se guardará como: ' + (S.need === 'si' ? 'Deseo' : 'Necesidad') : '';
   blocks.note.wrap.hidden = false;
   if (inNote.value !== S.note) inNote.value = S.note;
+  noteOptional.hidden = adjustment;
+  inNote.placeholder = adjustment ? 'Ej.: Conciliación al 31/12/2026; diferencia no identificada' : '';
   noteCount.textContent = S.note.length + ' / 200 caracteres';
   btnReview.hidden = !t;
   btnClear.hidden = false;
@@ -1116,7 +1203,9 @@ function renderMovs(){
   const tb = h('tbody');
   for (const r of sortedDesc()){
     const row = r.row;
-    const destination = row.tipo === 'Inversión'
+    const destination = row.tipo === 'Ajuste de saldo'
+      ? 'Ajuste · ' + row.efectoCaja
+      : row.tipo === 'Inversión'
       ? [row.tipoInversion, row.proyecto, row.operacion].filter(Boolean).join(' · ')
       : row.categoria + (row.empresa ? ' · ' + row.empresa : '');
     tb.append(h('tr', {},
@@ -1452,7 +1541,7 @@ const CATALOG_HEADER = 'Catálogo de proyectos y tipos de animal (no editar)';
 const DRIVE = {token:'', exp:0, ready:false, loading:false};
 let tokenClient = null;
 const SHEET = {dests:[], activeId:'', seq:0};
-const NUMERIC_KEYS = ['monto','tasa','montoCop','cuotas','cantidad','area','valorEstimado','tasaValorEstimado','valorEstimadoCop','valorPerdida','tasaValorPerdida','valorPerdidaCop'];
+const NUMERIC_KEYS = ['monto','tasa','montoCop','cuotas','cantidad','area','valorEstimado','tasaValorEstimado','valorEstimadoCop','valorPerdida','tasaValorPerdida','valorPerdidaCop','valorActual','valorEnExcel'];
 const haveToken = () => !!DRIVE.token && Date.now() < DRIVE.exp - 60000;
 const driveMsg = t => { $('#sheetMsg').textContent = t; if (!$('#authBar').hidden) $('#authBarText').textContent = t; };
 function resetDrive(){ DRIVE.token = ''; DRIVE.exp = 0; DRIVE.ready = false; DRIVE.loading = false; }
