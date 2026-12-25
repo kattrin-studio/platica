@@ -309,6 +309,9 @@ function adjustmentAccountName(id){
 function adjustmentIsLiability(id){
   return id.startsWith(ADJUSTMENT_DEBT_PREFIX) || (!!accOf(id) && accOf(id).kind === 'card');
 }
+function adjustmentIsPersonalLoan(id){
+  return id === ADJUSTMENT_DEBT_PREFIX + 'loan';
+}
 
 /* definiciones de las preguntas con lista (4, 4-Salario, 5, 6, 7, 9) */
 function investmentCashEffect(s){
@@ -408,7 +411,9 @@ const P = {
     hint: () => DB.accounts.some(a => a.kind === 'card') ? '' : 'Agrega una tarjeta de crédito en Configuración para poder seleccionarla.'
   },
   lender: {
-    vis: s => (s.type === 'gasto' && s.account === 'loan') || (s.type === 'pedirPrestado' && s.loanSource === 'personal'),
+    vis: s => (s.type === 'gasto' && s.account === 'loan') ||
+      (s.type === 'pedirPrestado' && s.loanSource === 'personal') ||
+      (s.type === 'ajuste' && adjustmentIsPersonalLoan(s.account)),
     label: () => '¿Quién te prestó?',
     options: () => DB.persons.map(n => ({value:n, label:n})),
     newKind: () => 'person', newLabel: () => '+ Agregar persona nueva…', newInput: () => 'Nombre de la persona', hint: () => ''
