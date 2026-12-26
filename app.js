@@ -302,7 +302,7 @@ function adjustmentAccountOptions(){
   ];
 }
 function adjustmentAccountName(id){
-  if (id === ADJUSTMENT_DEBT_PREFIX + 'loan') return LOAN_DEBT;
+  if (id === ADJUSTMENT_DEBT_PREFIX + 'loan') return 'Préstamo';
   if (id.startsWith(ADJUSTMENT_DEBT_PREFIX)) return id.slice(ADJUSTMENT_DEBT_PREFIX.length);
   return accName(id);
 }
