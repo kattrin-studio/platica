@@ -1573,7 +1573,7 @@ const NUMERIC_KEYS = ['monto','tasa','montoCop','cuotas','cantidad','area','valo
 const haveToken = () => !!DRIVE.token && Date.now() < DRIVE.exp - 60000;
 const driveMsg = t => { $('#sheetMsg').textContent = t; if (!$('#authBar').hidden) $('#authBarText').textContent = t; };
 function resetDrive(){ DRIVE.token = ''; DRIVE.exp = 0; DRIVE.ready = false; DRIVE.loading = false; }
-function newDest(){ return {id:'d' + (++SHEET.seq), sheetId:'', name:'', link:'', flag:false, tabId:null, dateFormatReady:false, headersReady:false, synced:{}, queue:[], inflight:null, busy:false, error:'', fatal:false, auth:false, attempts:0, timer:null, lastOk:'', unconfirmed:false}; }
+function newDest(){ return {id:'d' + (++SHEET.seq), sheetId:'', name:'', link:'', flag:false, tabId:null, movementFormatsReady:false, headersReady:false, synced:{}, queue:[], inflight:null, busy:false, error:'', fatal:false, auth:false, attempts:0, timer:null, lastOk:'', unconfirmed:false}; }
 const activeDest = () => SHEET.dests.find(d => d.id === SHEET.activeId) || null;
 function friendly(e){
   if (e && e.auth) return 'Tu conexión con Google Drive venció. Pulsa «Conectar Google Drive».';
@@ -1714,7 +1714,7 @@ async function listSheets(){
   return j.files || [];
 }
 async function createSheet(title){
-  const j = await gapi('https://sheets.googleapis.com/v4/spreadsheets', {method:'POST', body:JSON.stringify({properties:{title}, sheets:[{properties:{title:TAB, gridProperties:{frozenRowCount:1}}}]})});
+  const j = await gapi('https://sheets.googleapis.com/v4/spreadsheets', {method:'POST', body:JSON.stringify({properties:{title}, sheets:[{properties:{title:TAB, gridProperties:{frozenRowCount:1, columnCount:COLS.length}}}]})});
   const id = j.spreadsheetId;
   await gapi('https://www.googleapis.com/drive/v3/files/' + id + '?fields=id', {method:'PATCH', body:JSON.stringify({appProperties:{registroMov:'1', activa:'1'}})});
   await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + id + '/values/' + encodeURIComponent(TAB + '!A1:' + SHEET_LAST_COL + '1') + '?valueInputOption=RAW', {method:'PUT', body:JSON.stringify({values:[COLS.map(c => c[1])]})});
@@ -1756,6 +1756,7 @@ async function loadSheets(){
     const act = SHEET.dests.find(x => x.id === SHEET.activeId) || SHEET.dests.find(x => x.flag) || SHEET.dests[0];
     SHEET.activeId = act.id; listSig = ''; DRIVE.ready = true;
     authBarHide();
+    await ensureMovementColumnFormats(act);
     await loadCatalogs(act);
     queueUnsynced(act);
     renderSync(); retryAll();
@@ -1810,18 +1811,26 @@ async function ensureTabId(d){
   if (!t){ const e = new Error('No se encontró la pestaña «' + TAB + '» en la hoja. No la cambies de nombre.'); e.fatal = true; throw e; }
   d.tabId = t.sheetId; return d.tabId;
 }
-async function ensureDateColumnFormat(d){
-  if (d.dateFormatReady) return;
+async function ensureMovementColumnFormats(d){
+  if (d.movementFormatsReady) return;
   const tabId = await ensureTabId(d);
+  const expectedReturnCol = COLS.findIndex(([key]) => key === 'expectativaAnual');
   await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId + ':batchUpdate', {
     method:'POST',
-    body:JSON.stringify({requests:[{repeatCell:{
-      range:{sheetId:tabId, startRowIndex:1, startColumnIndex:1, endColumnIndex:2},
-      cell:{userEnteredFormat:{numberFormat:{type:'DATE', pattern:'dd/MM/yyyy'}}},
-      fields:'userEnteredFormat.numberFormat'
-    }}]})
+    body:JSON.stringify({requests:[
+      {repeatCell:{
+        range:{sheetId:tabId, startRowIndex:1, startColumnIndex:1, endColumnIndex:2},
+        cell:{userEnteredFormat:{numberFormat:{type:'DATE', pattern:'dd/MM/yyyy'}}},
+        fields:'userEnteredFormat.numberFormat'
+      }},
+      {repeatCell:{
+        range:{sheetId:tabId, startRowIndex:1, startColumnIndex:expectedReturnCol, endColumnIndex:expectedReturnCol + 1},
+        cell:{userEnteredFormat:{numberFormat:{type:'NUMBER', pattern:'0.####"%"'}}},
+        fields:'userEnteredFormat.numberFormat'
+      }}
+    ]})
   });
-  d.dateFormatReady = true;
+  d.movementFormatsReady = true;
 }
 async function send(d, payload){
   try {
@@ -1850,7 +1859,7 @@ async function send(d, payload){
       }
       d.headersReady = true;
     }
-    if (payload.action !== 'delete') await ensureDateColumnFormat(d);
+    if (payload.action !== 'delete') await ensureMovementColumnFormats(d);
     const ids = await readIds(d);
     if (payload.action === 'delete'){
       const row = ids[payload.id];
@@ -1927,7 +1936,11 @@ function renderSync(){
           h('div', {class:'help'}, h('a', {href:x.link, target:'_blank', rel:'noopener', text:'Abrir en Google Sheets'})),
           h('div', {class:'help', 'data-st':x.id})),
         h('div', {class:'btns'},
-          h('button', {type:'button', class:'btn btn-secondary btn-sm', disabled:act, text:'Usar esta hoja', 'aria-label':'Usar ' + x.name + ' como hoja activa', onclick:async () => { SHEET.activeId = x.id; renderSync(); flushDest(x); await persistActive(); await loadCatalogs(x); }}),
+          h('button', {type:'button', class:'btn btn-secondary btn-sm', disabled:act, text:'Usar esta hoja', 'aria-label':'Usar ' + x.name + ' como hoja activa', onclick:async () => {
+            SHEET.activeId = x.id; renderSync();
+            try { await ensureMovementColumnFormats(x); flushDest(x); await persistActive(); await loadCatalogs(x); }
+            catch (e) { driveMsg(friendly(e)); if (e.auth) authBarShow(friendly(e)); }
+          }}),
           h('button', {type:'button', class:'btn btn-secondary btn-sm', text:'Probar conexión', 'aria-label':'Probar conexión con ' + x.name, onclick:() => testDest(x)}))));
     }
   }
@@ -1940,7 +1953,14 @@ async function testDest(x){
   const r = await send(x, {action:'ping'});
   m.textContent = r.ok ? 'Conexión confirmada con «' + r.tab + '». Tus movimientos se guardan en la pestaña «' + TAB + '».' : 'Falló la prueba con «' + x.name + '»: ' + r.error;
 }
-$('#destSel').addEventListener('change', async e => { SHEET.activeId = e.target.value; renderSync(); const d = activeDest(); if (d){ flushDest(d); await persistActive(); await loadCatalogs(d); } });
+$('#destSel').addEventListener('change', async e => {
+  SHEET.activeId = e.target.value; renderSync();
+  const d = activeDest();
+  if (d){
+    try { await ensureMovementColumnFormats(d); flushDest(d); await persistActive(); await loadCatalogs(d); }
+    catch (error) { driveMsg(friendly(error)); if (error.auth) authBarShow(friendly(error)); }
+  }
+});
 function retryAll(){ SHEET.dests.forEach(x => { if (x.queue.length){ x.error = ''; x.fatal = false; x.auth = false; x.attempts = 0; flushDest(x); } }); }
 $('#btnRetry').addEventListener('click', retryAll);
 $('#btnBulk').addEventListener('click', () => {
