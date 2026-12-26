@@ -282,7 +282,7 @@ function addWidget(onAdded){
 }
 
 /* ---------- estado del formulario ---------- */
-const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', loanSource:'', loanCard:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', cashEffect:'', actualValue:'', excelValue:'', note:'', investmentType:'', project:'', operation:'', quantity:'', animal:'', productionUnit:'', costDetail:'', area:'', areaUnit:'', estimatedValue:'', estimatedCurrency:'COP', estimatedRate:'', lossValue:'', lossCurrency:'COP', lossRate:''});
+const blank = () => ({date:todayStr(), time:nowStr(), type:'', cat:'', goal:'', goalSource:'', empresa:'', account:'', loanSource:'', loanCard:'', lender:'', person:'', amount:'', currency:'COP', rate:'', interest:'', installments:'', firstInstallmentDate:'', need:'', fixvar:'', cashEffect:'', actualValue:'', excelValue:'', note:'', investmentType:'', project:'', operation:'', expectedAnnualReturn:'', quantity:'', animal:'', productionUnit:'', costDetail:'', area:'', areaUnit:'', estimatedValue:'', estimatedCurrency:'COP', estimatedRate:'', lossValue:'', lossCurrency:'COP', lossRate:''});
 let S = blank(), editingId = null, attempted = false;
 
 const accGroup = a => a.kind === 'savings' ? 'Cuentas de ahorro' : a.kind === 'card' ? 'Tarjetas de crédito' : 'Efectivo y billeteras';
@@ -321,6 +321,12 @@ function investmentCashEffect(s){
   if (entradas.includes(s.operation)) return 'Entrada';
   if (sinCaja.includes(s.operation)) return 'Sin movimiento de caja';
   return s.operation ? 'Salida' : '';
+}
+function investmentPurchaseOperation(s){
+  if (s.type !== 'inversion') return false;
+  return (['Cuenta remunerada','CDT'].includes(s.investmentType) && s.operation === 'Aporte') ||
+    (['Acción','ETF','Cripto'].includes(s.investmentType) && s.operation === 'Compra') ||
+    (['Ganado','Terreno'].includes(s.investmentType) && s.operation === 'Compra o adquisición');
 }
 function investmentMoneyOperation(s){
   return s.type === 'inversion' && investmentCashEffect(s) !== '' && investmentCashEffect(s) !== 'Sin movimiento de caja';
@@ -476,6 +482,7 @@ function sanitize(){
     S.estimatedCurrency = 'COP';
     S.estimatedRate = '';
   }
+  if (!investmentPurchaseOperation(S)) S.expectedAnnualReturn = '';
   if (S.operation !== 'Pérdida'){
     S.lossValue = '';
     S.lossCurrency = 'COP';
@@ -574,6 +581,7 @@ function buildRow(s, id, registrado){
     monedaValorPerdida:s.type === 'inversion' && s.operation === 'Pérdida' ? s.lossCurrency : '',
     tasaValorPerdida:s.type === 'inversion' && s.operation === 'Pérdida' && s.lossCurrency !== 'COP' ? s.lossRate : '',
     valorPerdidaCop:s.type === 'inversion' && s.operation === 'Pérdida' && lossCop != null ? fromScaled(lossCop, 2, false) : '',
+    expectativaAnual:investmentPurchaseOperation(s) && reRate.test(s.expectedAnnualReturn) ? fromScaled(toScaled(s.expectedAnnualReturn, 4), 4, true) : '',
     nota:s.note.trim(), registrado
   };
 }
@@ -582,7 +590,7 @@ const COLS = [
   ['categoria','Categoría'],['empresa','Empresa'],['cuenta','Cuenta o medio de pago'],['quien','Quién me prestó'],
   ['persona','Persona relacionada / Para quién'],['monto','Monto'],['moneda','Moneda'],['tasa','Tasa de cambio'],
   ['montoCop','Monto en COP'],['deseo','Deseo o necesidad'],['fijo','Fijo o variable'],['nota','Nota'],['registrado','Fecha y hora de registro'],['meta','Meta de ahorro'],['clasificacion','Clasificación (Disponible/Deudas)'],['intereses','¿Aplica intereses?'],['cuotas','Número de cuotas'],['primeraCuota','Fecha de la primera cuota acordada'],
-  ['tipoInversion','Tipo de inversión'],['proyecto','Proyecto'],['operacion','Operación'],['efectoCaja','Efecto en caja'],['cantidad','Cantidad'],['unidadCantidad','Unidad de cantidad'],['tipoAnimal','Tipo de animal'],['detalleCosto','Detalle del costo'],['area','Área'],['unidadArea','Unidad de área'],['valorEstimado','Valor estimado actualizado'],['monedaValorEstimado','Moneda del valor estimado'],['tasaValorEstimado','Tasa de cambio del valor estimado'],['valorEstimadoCop','Valor estimado en COP'],['valorPerdida','Valor monetario de la pérdida'],['monedaValorPerdida','Moneda del valor de la pérdida'],['tasaValorPerdida','Tasa de cambio del valor de la pérdida'],['valorPerdidaCop','Valor de la pérdida en COP'],['origenPrestamo','Origen del préstamo'],['valorActual','Valor actual'],['valorEnExcel','Valor en el Excel']
+  ['tipoInversion','Tipo de inversión'],['proyecto','Proyecto'],['operacion','Operación'],['efectoCaja','Efecto en caja'],['cantidad','Cantidad'],['unidadCantidad','Unidad de cantidad'],['tipoAnimal','Tipo de animal'],['detalleCosto','Detalle del costo'],['area','Área'],['unidadArea','Unidad de área'],['valorEstimado','Valor estimado actualizado'],['monedaValorEstimado','Moneda del valor estimado'],['tasaValorEstimado','Tasa de cambio del valor estimado'],  ['valorEstimadoCop','Valor estimado en COP'],['valorPerdida','Valor monetario de la pérdida'],['monedaValorPerdida','Moneda del valor de la pérdida'],['tasaValorPerdida','Tasa de cambio del valor de la pérdida'],['valorPerdidaCop','Valor de la pérdida en COP'],['origenPrestamo','Origen del préstamo'],['valorActual','Valor actual'],['valorEnExcel','Valor en el Excel'],['expectativaAnual','Expectativa anual (%)']
 ];
 function columnLetter(number){
   let n = number, out = '';
@@ -600,7 +608,7 @@ function summaryPairs(r){
     if (k === 'monto') v = fmtNum(v) + ' ' + r.moneda;
     if (k === 'montoCop') v = fmtNum(v) + ' COP';
     if (k === 'valorActual' || k === 'valorEnExcel') v = fmtNum(v) + ' COP';
-    if (k === 'tasa') v = fmtNum(v);
+    if (k === 'tasa' || k === 'expectativaAnual') v = fmtNum(v) + (k === 'expectativaAnual' ? '%' : '');
     if (k === 'moneda' ) continue;
     out.push([label, v]);
     if (k === 'categoria' && r.meta) out.push(['Meta de ahorro', r.meta]);
@@ -710,7 +718,10 @@ function buildPicker(key){
       S.project = '';
       S.operation = '';
     }
-    if (key === 'investmentType' || key === 'operation') S.quantity = '';
+    if (key === 'investmentType' || key === 'operation'){
+      S.quantity = '';
+      S.expectedAnnualReturn = '';
+    }
     if (key === 'operation'){
       S.animal = ''; S.productionUnit = ''; S.costDetail = ''; S.area = ''; S.areaUnit = '';
       S.estimatedValue = ''; S.estimatedCurrency = 'COP'; S.estimatedRate = '';
@@ -823,7 +834,11 @@ const inLossRate = h('input', {id:'f-lossRate', type:'number', min:'0', step:'0.
 inLossRate.addEventListener('input', () => { S.lossRate = inLossRate.value; update(); });
 const fLossRate = mkField('lossRate', h('label', {for:'f-lossRate', text:'Tasa de cambio del valor de la pérdida'}), [inLossRate], h('div', {}, inLossRate));
 
-form.append(h('div', {class:'row'}, fQuantity, fAnimal, fProductionUnit, fCostDetail), h('div', {class:'row'}, fArea, fAreaUnit), h('div', {class:'row'}, fEstimatedValue, fEstimatedCurrency, fEstimatedRate), estimatedCopOut, h('div', {class:'row'}, fLossValue, fLossCurrency, fLossRate));
+const inExpectedAnnualReturn = h('input', {id:'f-expectedAnnualReturn', type:'number', min:'0', max:MAX_RATE, step:'0.0001', class:'input', inputmode:'decimal', 'aria-describedby':'e-expectedAnnualReturn'});
+inExpectedAnnualReturn.addEventListener('input', () => { S.expectedAnnualReturn = inExpectedAnnualReturn.value; update(); });
+const fExpectedAnnualReturn = mkField('expectedAnnualReturn', h('label', {for:'f-expectedAnnualReturn', text:'Expectativa de rendimiento anual (%)'}), [inExpectedAnnualReturn], h('div', {}, inExpectedAnnualReturn, h('p', {class:'help', text:'Registra la expectativa que tienes al momento de esta compra o aporte. Puede ser 0; hasta 4 decimales.'})));
+
+form.append(h('div', {class:'row'}, fQuantity, fAnimal, fProductionUnit, fCostDetail), fExpectedAnnualReturn, h('div', {class:'row'}, fArea, fAreaUnit), h('div', {class:'row'}, fEstimatedValue, fEstimatedCurrency, fEstimatedRate), estimatedCopOut, h('div', {class:'row'}, fLossValue, fLossCurrency, fLossRate));
 
 /* Q11 / Q12 radios */
 function buildRadios(key, legend, opts, name){
@@ -874,7 +889,7 @@ form.addEventListener('keydown', e => {
 });
 
 /* ---------- validación ---------- */
-const KEYORDER = ['date','time','type','investmentType','project','operation','cat','goal','empresa','account','loanSource','loanCard','lender','person','amount','currency','rate','actualValue','excelValue','quantity','animal','productionUnit','costDetail','area','areaUnit','estimatedValue','estimatedCurrency','estimatedRate','lossValue','lossCurrency','lossRate','need','fixvar','interest','installments','firstInstallmentDate','note'];
+const KEYORDER = ['date','time','type','investmentType','project','operation','cat','goal','empresa','account','loanSource','loanCard','lender','person','amount','currency','rate','actualValue','excelValue','expectedAnnualReturn','quantity','animal','productionUnit','costDetail','area','areaUnit','estimatedValue','estimatedCurrency','estimatedRate','lossValue','lossCurrency','lossRate','need','fixvar','interest','installments','firstInstallmentDate','note'];
 function validate(){
   const e = {};
   const pending = 'Escribe el nombre nuevo y pulsa «Agregar», o elige otra opción.';
@@ -894,6 +909,12 @@ function validate(){
     else if (!S[k] && !(P[k].optional && P[k].optional(S))) e[k] = 'Esta respuesta es obligatoria.';
   }
   if (S.type === 'inversion'){
+    if (investmentPurchaseOperation(S)){
+      if (inExpectedAnnualReturn.validity.badInput) e.expectedAnnualReturn = 'Formato inválido: escribe un porcentaje con hasta 4 decimales.';
+      else if (!S.expectedAnnualReturn) e.expectedAnnualReturn = 'Indica la expectativa de rendimiento anual.';
+      else if (!reRate.test(S.expectedAnnualReturn)) e.expectedAnnualReturn = 'Escribe un porcentaje válido con hasta 4 decimales.';
+      else if (toScaled(S.expectedAnnualReturn, 4) > toScaled(MAX_RATE, 4)) e.expectedAnnualReturn = 'El porcentaje máximo permitido es 9.999,9999.';
+    }
     const quantityNeeded = (
       (['Acción','ETF','Cripto'].includes(S.investmentType) && ['Compra','Venta'].includes(S.operation)) ||
       (S.investmentType === 'Ganado' && ['Compra o adquisición','Venta','Nacimiento','Mortalidad'].includes(S.operation)) ||
@@ -1063,6 +1084,8 @@ function update(){
   selEstimatedCurrency.replaceChildren(h('option', {value:'', text:'Selecciona…'}), ...estimatedOptions.map(c => h('option', {value:c, text:c})));
   if (selEstimatedCurrency.value !== S.estimatedCurrency) selEstimatedCurrency.value = S.estimatedCurrency;
   if (inEstimatedRate.value !== S.estimatedRate) inEstimatedRate.value = S.estimatedRate;
+  fExpectedAnnualReturn.hidden = !investmentPurchaseOperation(S);
+  if (inExpectedAnnualReturn.value !== S.expectedAnnualReturn) inExpectedAnnualReturn.value = S.expectedAnnualReturn;
   if (valuation){
     if (!reAmount.test(S.estimatedValue)) estimatedCopOut.textContent = 'Escribe el valor estimado y la tasa, si aplica.';
     else if (S.estimatedCurrency === 'COP') estimatedCopOut.textContent = 'Valor estimado en COP: ' + fmtNum(fromScaled(toScaled(S.estimatedValue, 2), 2, false)) + ' (tasa 1)';
@@ -1546,7 +1569,7 @@ const CATALOG_HEADER = 'Catálogo de proyectos y tipos de animal (no editar)';
 const DRIVE = {token:'', exp:0, ready:false, loading:false};
 let tokenClient = null;
 const SHEET = {dests:[], activeId:'', seq:0};
-const NUMERIC_KEYS = ['monto','tasa','montoCop','cuotas','cantidad','area','valorEstimado','tasaValorEstimado','valorEstimadoCop','valorPerdida','tasaValorPerdida','valorPerdidaCop','valorActual','valorEnExcel'];
+const NUMERIC_KEYS = ['monto','tasa','montoCop','cuotas','cantidad','area','valorEstimado','tasaValorEstimado','valorEstimadoCop','valorPerdida','tasaValorPerdida','valorPerdidaCop','valorActual','valorEnExcel','expectativaAnual'];
 const haveToken = () => !!DRIVE.token && Date.now() < DRIVE.exp - 60000;
 const driveMsg = t => { $('#sheetMsg').textContent = t; if (!$('#authBar').hidden) $('#authBarText').textContent = t; };
 function resetDrive(){ DRIVE.token = ''; DRIVE.exp = 0; DRIVE.ready = false; DRIVE.loading = false; }
