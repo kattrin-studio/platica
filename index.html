@@ -34,7 +34,7 @@
   <header class="app">
     <h1 class="type-page-title">Registro de movimientos: tus finanzas, a tu manera</h1>
     <p class="type-page-description">Registra cada movimiento con claridad, en el ambiente visual que más te guste.</p>
-    <p class="notice" role="note">Tus movimientos se guardan en una hoja de Google Sheets creada en <strong>tu propio Google Drive</strong>. La primera vez se crea sola y después se reconoce en cualquier dispositivo con la misma cuenta. Para cambiar de hoja (por ejemplo, el próximo año), selecciónala en la pestaña <strong>Configuración</strong>. Los movimientos que no se hayan enviado y tus listas personalizadas se pierden al cerrar sesión o recargar; también puedes usar <strong>Exportar CSV</strong>.</p>
+    <p class="notice" role="note">Tus movimientos, cuentas y listas personalizadas se guardan en una hoja de Google Sheets creada en <strong>tu propio Google Drive</strong>. Así puedes recuperarlos en otros dispositivos conectándote con la misma cuenta de Google y seleccionando la misma hoja activa. Los movimientos que no se hayan enviado se pierden al cerrar sesión o recargar; también puedes usar <strong>Exportar CSV</strong>.</p>
     <div id="userBar" class="userbar"><div class="who"><strong id="userName"></strong> <span id="userEmail" class="muted"></span></div><button type="button" class="btn btn-secondary btn-sm" id="btnLogout">Cerrar sesión</button></div>
   </header>
   <div id="authBar" class="banner info" role="status" hidden><p id="authBarText"></p><div id="reauthBtn"><button type="button" class="btn btn-primary btn-sm" id="btnConnectBar">Conectar Google Drive</button></div></div>
@@ -149,14 +149,14 @@
       <h2 id="h-conf" class="type-section-title section-heading">Cuentas, medios de pago y listas</h2>
       <div class="card">
         <h3 class="type-subsection-title">Medios de pago y cuentas</h3>
-        <p class="help">Puedes cambiar los nombres. Hasta 5 cuentas de ahorro y 5 tarjetas de crédito. Si cambias un nombre, se actualiza también en los movimientos ya guardados.</p>
+        <p class="help">Puedes cambiar los nombres. Hasta 20 cuentas de ahorro y 20 tarjetas de crédito. Si cambias un nombre, se actualiza también en los movimientos ya guardados. Conecta Google Drive para guardar y recuperar las cuentas en la hoja activa con tu cuenta.</p>
         <p id="accMsg" class="field-error" role="alert"></p>
         <div id="accBox"></div>
         <p class="help">«Préstamo» (alguien me prestó el dinero con el que pagué) es una opción fija y solo se ofrece en gastos. Las tarjetas de crédito solo se ofrecen como medio de pago en gastos; también aparecen como deuda elegible al registrar un pago de deuda.</p>
       </div>
       <div class="card">
         <h3 class="type-subsection-title">Listas que crecen</h3>
-        <p class="help">Se alimentan también desde el formulario. Al agregar, la app evita duplicados (ignora mayúsculas, tildes y espacios). Los proyectos de inversión y los tipos de animal se guardan en la hoja activa de Google Sheets.</p>
+        <p class="help">Se alimentan también desde el formulario. Al agregar, la app evita duplicados (ignora mayúsculas, tildes y espacios). Conecta Google Drive para guardar y recuperar las listas en la hoja activa con tu cuenta.</p>
         <div id="listsBox"></div>
       </div>
     </section>
@@ -169,6 +169,6 @@
 <dialog id="dlgCsv" aria-labelledby="dlgCsvT"><h2 id="dlgCsvT" class="type-section-title">Exportar CSV</h2><p class="help">Copia el contenido y pégalo en una hoja de cálculo o un archivo de texto (.csv).</p><label for="csvText" class="type-field-label">Contenido CSV</label><textarea id="csvText" class="input" readonly></textarea><p id="csvMsg" class="help" role="status"></p><div class="actions-bar"><button type="button" class="btn btn-primary" id="csvCopy">Copiar</button><button type="button" class="btn btn-secondary" id="csvClose">Cerrar</button></div></dialog>
 
 
-<script src="app.js?v=20261226-3"></script>
+<script src="app.js?v=20261231-3"></script>
 </body>
 </html>

@@ -198,18 +198,18 @@ function cleanText(kind, raw){
 }
 const investmentProjectId = (type, name) => 'inv:' + type + ':' + norm(name);
 const KINDS = {
-  person: {max:60, existing:() => DB.persons.map(n => ({value:n, label:n})), create:l => { DB.persons.push(l); return {value:l, label:l}; }},
-  company:{max:80, existing:() => DB.companies.map(n => ({value:n, label:n})), create:l => { DB.companies.push(l); return {value:l, label:l}; }},
-  expcat: {max:60, reserved:['otro'], existing:() => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra].map(n => ({value:n, label:n})), create:l => { DB.expenseExtra.push(l); return {value:l, label:l}; }},
-  savingGoal: {max:60, maxItems:MAX_SAVINGS_GOALS, existing:() => DB.savingsGoals.map(n => ({value:n, label:n})), create:l => { DB.savingsGoals.push(l); return {value:l, label:l}; }},
-  currency:{max:10, existing:() => DB.currencies.map(n => ({value:n, label:n})), create:l => { DB.currencies.push(l); return {value:l, label:l}; }},
+  person: {max:60, existing:() => DB.persons.map(n => ({value:n, label:n})), create:l => { DB.persons.push(l); markCatalogsChanged(); return {value:l, label:l}; }},
+  company:{max:80, existing:() => DB.companies.map(n => ({value:n, label:n})), create:l => { DB.companies.push(l); markCatalogsChanged(); return {value:l, label:l}; }},
+  expcat: {max:60, reserved:['otro'], existing:() => [...EXPENSE_BASE.map(c => c[0]), ...DB.expenseExtra].map(n => ({value:n, label:n})), create:l => { DB.expenseExtra.push(l); markCatalogsChanged(); return {value:l, label:l}; }},
+  savingGoal: {max:60, maxItems:MAX_SAVINGS_GOALS, existing:() => DB.savingsGoals.map(n => ({value:n, label:n})), create:l => { DB.savingsGoals.push(l); markCatalogsChanged(); return {value:l, label:l}; }},
+  currency:{max:10, existing:() => DB.currencies.map(n => ({value:n, label:n})), create:l => { DB.currencies.push(l); markCatalogsChanged(); return {value:l, label:l}; }},
   investmentProject:{max:80, maxItems:MAX_INVESTMENT_PROJECTS, existing:c => DB.investmentProjects.filter(p => p.type === (c ? c.investmentType : S.investmentType)).map(p => ({value:p.id, label:p.name})), create:(l, c) => { const type = c ? c.investmentType : S.investmentType; const p={id:investmentProjectId(type, l), name:l, type}; DB.investmentProjects.push(p); markCatalogsChanged(); return {value:p.id, label:p.name}; }},
   animal:{max:80, maxItems:MAX_ANIMAL_TYPES, existing:() => DB.animalTypes.map(n => ({value:n, label:n})), create:l => { DB.animalTypes.push(l); markCatalogsChanged(); return {value:l, label:l}; }},
   debt:   {max:80, existing:() => [
             ...DB.accounts.filter(a => a.kind === 'card').map(a => ({value:'card:' + a.id, label:a.name})),
             {value:'loan', label:LOAN_DEBT},
             ...DB.otherDebts.map(n => ({value:'other:' + n, label:n}))],
-          create:l => { DB.otherDebts.push(l); return {value:'other:' + l, label:l}; }}
+          create:l => { DB.otherDebts.push(l); markCatalogsChanged(); return {value:'other:' + l, label:l}; }}
 };
 function allow(kind, len){ return kind === 'currency' || len > 3 ? 1 : 0; }
 function numericSuffixPair(a, b){
@@ -1307,7 +1307,7 @@ function renderAccounts(focusId){
         const v = inp.value.replace(/\s+/g, ' ').trim();
         if (!v){ accMsg('El nombre no puede quedar vacío.'); inp.value = a.name; return; }
         if (accNameTaken(v, a.id)){ accMsg('Ya existe una cuenta o medio con el nombre «' + v + '».'); inp.value = a.name; return; }
-        const old = a.name; a.name = v; accMsg('');
+        a.name = v; markCatalogsChanged(); accMsg('');
         for (const r of records){
           let ch = false;
           if (r.form.account === a.id){ r.row.cuenta = v; ch = true; }
@@ -1321,7 +1321,7 @@ function renderAccounts(focusId){
       if (a.kind === 'savings' || a.kind === 'card'){
         row.append(h('button', {type:'button', class:'btn btn-secondary btn-sm', text:'Quitar', 'aria-label':'Quitar ' + a.name, onclick:() => {
           if (accInUse(a.id)) return accMsg('«' + a.name + '» tiene movimientos guardados. Cámbiale el nombre en lugar de quitarla.');
-          DB.accounts.splice(DB.accounts.indexOf(a), 1); accMsg(''); update(); renderAccounts();
+          DB.accounts.splice(DB.accounts.indexOf(a), 1); markCatalogsChanged(); accMsg(''); update(); renderAccounts();
         }}));
       }
       box.append(row);
@@ -1331,8 +1331,9 @@ function renderAccounts(focusId){
       box.append(h('button', {type:'button', class:'btn btn-secondary btn-sm', disabled:full, text:kinds[0] === 'savings' ? 'Agregar cuenta de ahorro' : 'Agregar tarjeta de crédito', onclick:() => {
         const base = kinds[0] === 'savings' ? 'Cuenta de ahorros ' : 'Tarjeta de crédito ';
         let n = 1; while (accNameTaken(base + n)) n++;
-        const id = 'a' + (++accSeq);
-        DB.accounts.push({id, name:base + n, kind:kinds[0]}); accMsg(''); update(); renderAccounts(id);
+        let id;
+        do { id = 'a' + (++accSeq); } while (DB.accounts.some(account => account.id === id));
+        DB.accounts.push({id, name:base + n, kind:kinds[0]}); markCatalogsChanged(); accMsg(''); update(); renderAccounts(id);
       }}));
       if (full) box.append(h('p', {class:'help', text:'Llegaste al máximo de 20.'}));
     }
@@ -1394,7 +1395,7 @@ function removeItem(kind, name){
   }
   const list = kind === 'person' ? DB.persons : kind === 'company' ? DB.companies : kind === 'expcat' ? DB.expenseExtra : kind === 'savingGoal' ? DB.savingsGoals : kind === 'currency' ? DB.currencies : kind === 'animal' ? DB.animalTypes : DB.otherDebts;
   const i = list.indexOf(name); if (i < 0 || !canRemoveItem(kind, name)) return;
-  list.splice(i, 1); if (kind === 'animal') markCatalogsChanged(); refreshChips(); update();
+  list.splice(i, 1); markCatalogsChanged(); refreshChips(); update();
 }
 function refreshChips(){
   LISTS.forEach((l, i) => {
@@ -1625,12 +1626,32 @@ async function ensureCatalogSheet(d){
     throw new Error('La pestaña «' + CATALOG_TAB + '» ya existe y tiene un contenido distinto. No se modificó.');
   }
 }
-function catalogData(){
+function catalogData(source){
+  const db = source || DB;
   return {
-    version:1,
-    animals:DB.animalTypes.slice(),
-    projects:DB.investmentProjects.map(p => ({name:p.name, type:p.type}))
+    version:2,
+    accounts:db.accounts.map(a => ({id:a.id, name:a.name, kind:a.kind})),
+    persons:db.persons.slice(),
+    companies:db.companies.slice(),
+    expenseExtra:db.expenseExtra.slice(),
+    savingsGoals:db.savingsGoals.slice(),
+    currencies:db.currencies.slice(),
+    otherDebts:db.otherDebts.slice(),
+    animals:db.animalTypes.slice(),
+    projects:db.investmentProjects.map(p => ({name:p.name, type:p.type}))
   };
+}
+function defaultCatalogData(){ return catalogData(freshDB()); }
+function applyCatalogData(data){
+  DB.accounts = data.accounts;
+  DB.persons = data.persons;
+  DB.companies = data.companies;
+  DB.expenseExtra = data.expenseExtra;
+  DB.savingsGoals = data.savingsGoals;
+  DB.currencies = data.currencies;
+  DB.otherDebts = data.otherDebts;
+  DB.animalTypes = data.animals;
+  DB.investmentProjects = data.projects.map(p => ({id:investmentProjectId(p.type, p.name), name:p.name, type:p.type}));
 }
 async function writeCatalogs(d, data){
   await ensureCatalogSheet(d);
@@ -1639,15 +1660,54 @@ async function writeCatalogs(d, data){
     body:JSON.stringify({values:[[JSON.stringify(data)]]})
   });
 }
-async function readCatalogs(d){
-  await ensureCatalogSheet(d);
-  const j = await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId + '/values/' + encodeURIComponent(CATALOG_TAB + '!A2'));
-  const raw = j.values && j.values[0] ? String(j.values[0][0] || '') : '';
-  if (!raw) return {animals:[], projects:[]};
-  let data;
-  try { data = JSON.parse(raw); } catch (_) { throw new Error('El catálogo guardado en Google Sheets no tiene un formato válido.'); }
-  if (!data || data.version !== 1 || !Array.isArray(data.animals) || !Array.isArray(data.projects)) {
-    throw new Error('El catálogo guardado en Google Sheets tiene una versión o estructura no compatible.');
+function normalizeCatalogData(data){
+  let needsSave = false;
+  if (data && data.version === 1 && Array.isArray(data.animals) && Array.isArray(data.projects)){
+    data = Object.assign(defaultCatalogData(), {animals:data.animals, projects:data.projects});
+    needsSave = true;
+  } else if (!data || data.version !== 2){
+    throw new Error('El catálogo guardado tiene una versión o estructura no compatible.');
+  }
+  const cleanList = (values, kind, maxItems) => {
+    if (!Array.isArray(values)) throw new Error('El catálogo contiene una lista no válida.');
+    const result = [];
+    values.forEach(value => {
+      if (typeof value !== 'string') throw new Error('El catálogo contiene un elemento no válido.');
+      const name = cleanText(kind, value);
+      if (name.length > KINDS[kind].max) throw new Error('El catálogo contiene un elemento demasiado largo.');
+      if (name && !result.some(existing => norm(existing) === norm(name))) result.push(name);
+    });
+    if (result.length > maxItems) throw new Error('El catálogo supera el máximo permitido de elementos.');
+    return result;
+  };
+  if (!Array.isArray(data.accounts)) throw new Error('El catálogo contiene cuentas no válidas.');
+  const accounts = [];
+  const accountKinds = ['cash','nequi','daviplata','savings','card'];
+  data.accounts.forEach(value => {
+    if (!value || typeof value.id !== 'string' || typeof value.name !== 'string' || !accountKinds.includes(value.kind)) {
+      throw new Error('El catálogo contiene una cuenta no válida.');
+    }
+    const id = value.id.trim(), name = value.name.replace(/\s+/g, ' ').trim();
+    if (!id || id.length > 80 || !name || name.length > 40) throw new Error('El catálogo contiene una cuenta no válida.');
+    if (accounts.some(account => account.id === id || norm(account.name) === norm(name))) throw new Error('El catálogo contiene cuentas duplicadas.');
+    accounts.push({id, name, kind:value.kind});
+  });
+  if (!['cash','nequi','daviplata'].every(kind => accounts.filter(account => account.kind === kind).length === 1) ||
+      accounts.filter(account => account.kind === 'savings').length > MAX_ACCOUNTS_PER_KIND ||
+      accounts.filter(account => account.kind === 'card').length > MAX_ACCOUNTS_PER_KIND) {
+    throw new Error('El catálogo contiene cuentas fuera de los límites permitidos.');
+  }
+  const persons = cleanList(data.persons, 'person', 60);
+  const companies = cleanList(data.companies, 'company', 80);
+  const expenseExtra = cleanList(data.expenseExtra, 'expcat', 60);
+  const savingsGoals = cleanList(data.savingsGoals, 'savingGoal', MAX_SAVINGS_GOALS);
+  const currencies = cleanList(data.currencies, 'currency', 10);
+  const otherDebts = cleanList(data.otherDebts, 'debt', 80);
+  if (accounts.some(account => norm(account.name) === norm('Préstamo') || otherDebts.some(debt => norm(debt) === norm(account.name)))) {
+    throw new Error('El catálogo contiene nombres de cuenta o deuda duplicados.');
+  }
+  if (!Array.isArray(data.animals) || !Array.isArray(data.projects)) {
+    throw new Error('El catálogo contiene proyectos o tipos de animal no válidos.');
   }
   const animals = [], projects = [];
   data.animals.forEach(value => {
@@ -1666,12 +1726,21 @@ async function readCatalogs(d){
   if (animals.length > MAX_ANIMAL_TYPES || projects.length > MAX_INVESTMENT_PROJECTS) {
     throw new Error('El catálogo supera el máximo permitido de animales o proyectos.');
   }
-  return {animals, projects};
+  return {accounts, persons, companies, expenseExtra, savingsGoals, currencies, otherDebts, animals, projects, needsSave};
+}
+async function readCatalogs(d){
+  await ensureCatalogSheet(d);
+  const j = await gapi('https://sheets.googleapis.com/v4/spreadsheets/' + d.sheetId + '/values/' + encodeURIComponent(CATALOG_TAB + '!A2'));
+  const raw = j.values && j.values[0] ? String(j.values[0][0] || '') : '';
+  if (!raw) return Object.assign(defaultCatalogData(), {needsSave:true});
+  let data;
+  try { data = JSON.parse(raw); } catch (_) { throw new Error('El catálogo guardado en Google Sheets no tiene un formato válido.'); }
+  return normalizeCatalogData(data);
 }
 function persistCatalogs(){
   const d = activeDest();
   if (!d || !haveToken()){
-    setCatalogStatus('Pendiente: conecta Google Drive y selecciona una hoja para guardar estos catálogos.');
+    setCatalogStatus('Pendiente: conecta Google Drive y selecciona una hoja para guardar estas cuentas y listas en tu cuenta.');
     return;
   }
   const version = catalogVersion;
@@ -1680,7 +1749,7 @@ function persistCatalogs(){
     await writeCatalogs(d, data);
     if (catalogVersion === version && activeDest() === d){
       catalogDirty = false;
-      setCatalogStatus('Proyectos y tipos de animal guardados en la hoja activa.');
+      setCatalogStatus('Cuentas y listas guardadas en la hoja activa de tu Google Drive.');
     }
   }).catch(e => {
     if (catalogVersion === version) setCatalogStatus('No se pudieron guardar los catálogos: ' + ((e && e.message) || 'error desconocido'));
@@ -1689,7 +1758,7 @@ function persistCatalogs(){
 async function loadCatalogs(d){
   const request = ++catalogLoadVersion;
   const version = catalogVersion;
-  setCatalogStatus('Cargando proyectos y tipos de animal desde la hoja activa…');
+  setCatalogStatus('Cargando cuentas y listas desde la hoja activa…');
   try {
     const data = await readCatalogs(d);
     if (request !== catalogLoadVersion || activeDest() !== d) return;
@@ -1697,11 +1766,11 @@ async function loadCatalogs(d){
       persistCatalogs();
       return;
     }
-    DB.animalTypes = data.animals;
-    DB.investmentProjects = data.projects.map(p => ({id:investmentProjectId(p.type, p.name), name:p.name, type:p.type}));
-    catalogDirty = false;
+    applyCatalogData(data);
+    catalogDirty = data.needsSave;
     refreshChips(); update();
-    setCatalogStatus('Proyectos y tipos de animal cargados desde la hoja activa.');
+    if (catalogDirty) persistCatalogs();
+    else setCatalogStatus('Cuentas y listas cargadas desde la hoja activa de tu Google Drive.');
   } catch (e) {
     if (request === catalogLoadVersion && activeDest() === d){
       setCatalogStatus('No se pudieron cargar los catálogos: ' + ((e && e.message) || 'error desconocido'));
